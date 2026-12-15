@@ -1,0 +1,6 @@
+# What the server must not hand out: hidden files and folders (.git, .claude,
+# .github), the tools, the tests and the local dev server.
+**/.*
+tools
+**/*.test.js
+serve.js
