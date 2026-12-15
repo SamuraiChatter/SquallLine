@@ -8,7 +8,7 @@ import { tuning } from '../tuning.js';
 import { drawDashRadar } from './draw.js';
 import { dbzAt } from './radar.js';
 import { anchorWait, cameraOffFunnel, inDebrisZone, insideTornado, milesToFunnel, payPerSecond, tornadoInFrame, windMph } from './rules.js';
-import { funnelHalfWidth, funnelReach, hailAmount, rainAmount, rainSlant, skyDarkness, tornadoShape, treeLean } from './scene.js';
+import { funnelHalfWidth, funnelReach, hailAmount, horizonDown, rainAmount, rainSlant, skyDarkness, tallAtOneMile, tornadoShape, treeLean } from './scene.js';
 import { input } from './taps.js';
 
 /**
@@ -205,7 +205,7 @@ function drawTornado(ctx, state, seconds, horizon) {
   // Twice as near looks twice as tall, until it fills the sky from the
   // cloud base down.
   const deck = height * cloudBase;
-  const tall = Math.min(horizon - deck * 0.85, (horizon * 1.6) / Math.max(milesToFunnel(state), 0.5));
+  const tall = Math.min(horizon - deck * 0.85, (horizon * tallAtOneMile) / Math.max(milesToFunnel(state), 0.5));
   const top = horizon - tall;
   const { name, top: topWide } = tornadoShape(storm.strength);
   // A rope snakes about; a cone and a wedge hardly bend.
@@ -369,7 +369,7 @@ function drawRain(ctx, state, day, seconds) {
  */
 export function drawWindshield(ctx, state, day) {
   const { width, height } = ctx.canvas;
-  const horizon = height * 0.62;
+  const horizon = height * horizonDown;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 
   // Everything that moves by itself keeps time by the clock.
