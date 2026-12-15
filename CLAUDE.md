@@ -67,6 +67,20 @@ creative lead.
   lead draws storms on the map. Players are not shown it: nothing in the game
   links to it. `src/storms.js` holds its sums and reads and writes storm
   files, and has tests.
+- `tornado.html` and `src/tornado-page.js` are the 3D tornado test page: the
+  tornado in front of rough stand-in backgrounds, with controls for its
+  strength, distance, forming, dying, rain-wrap, the light and the quality.
+  Nothing in the game links to it. Its settings are copied into the page's
+  address, so a view can be shared as a link; `t=<seconds>` stops the clock
+  and `bare` hides the controls, for screenshots.
+- `src/tornado3d.js` draws the 3D tornado, the storm round it and the ground
+  with three.js. The funnel, wall cloud, debris cloud and rain are one volume
+  a shader looks through. Its shape and movement come from sums in
+  `src/scene.js`, which are tested there; the 3D camera matches the filming
+  view's, so a tornado stands as tall as the flat one does at any distance.
+- `vendor/three/` holds three.js 0.187.0, unchanged, with its MIT licence, and
+  its orbit controls. A page that uses it names it in an import map, as
+  `tornado.html` does. `jsconfig.json` leaves it out of type checking.
 - `storms/` holds the storm files saved from the design mode. Each day in
   `tuning.js` has a `stormFile` that names the one it uses.
 - The picture is always 1920 by 1080 and shrinks to fit the window. On a
@@ -84,4 +98,5 @@ creative lead.
 
 - Credits use the studio name, never a real name.
 - There is no licence file, on purpose: the code and art are all rights
-  reserved.
+  reserved. The one exception is three.js in `vendor/three/`, which keeps its
+  own MIT licence there.
