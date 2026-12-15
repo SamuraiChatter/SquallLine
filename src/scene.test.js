@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbzAt, faintestDbz, hailDbz } from './radar.js';
 import { funnelOf, hailCore, inHailCore } from './rules.js';
-import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, rainAmount, rainSlant, skyDarkness, tallAtOneMile, tornadoMetres, tornadoShape, treeLean } from './scene.js';
+import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, rainAmount, rainSlant, skyDarkness, tallAtOneMile, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
 
 /**
  * A tree's lean at every tenth of a second for a minute.
@@ -250,4 +250,17 @@ test('each bit of debris keeps moving, and they do not move together', () => {
   assert.notDeepEqual(debrisChunk(3, 10.5, 100), a);
   assert.notDeepEqual(debrisChunk(4, 10, 100), a);
   assert.deepEqual(debrisChunk(3, 10, 100), a);
+});
+
+test('a funnel comes down to the ground smoothly over the end of forming', () => {
+  assert.equal(touchdown(0), 0);
+  assert.equal(touchdown(0.7), 0);
+  assert.equal(touchdown(1), 1);
+  let last = 0;
+  for (let forming = 0.8; forming <= 1.0001; forming += 0.02) {
+    const now = touchdown(forming);
+    // No step bigger than a fifth of the way between slider notches.
+    assert.ok(now >= last && now - last < 0.2, `forming ${forming.toFixed(2)}: ${last} to ${now}`);
+    last = now;
+  }
 });

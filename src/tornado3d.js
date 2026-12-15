@@ -11,7 +11,7 @@
 // @ts-ignore three.js is stored in vendor/ without its type files.
 import * as THREE from 'three';
 import { tuning } from '../tuning.js';
-import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, tornadoMetres, tornadoShape } from './scene.js';
+import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, tornadoMetres, tornadoShape, touchdown } from './scene.js';
 
 /**
  * What to show.
@@ -245,7 +245,7 @@ const volumeFragment = /* glsl */ `
       float edge = radius * (1.0 + uRagged * (n - 0.5) * 1.8);
       float d = smoothstep(edge, edge * 0.75, dist);
       // A funnel in the air ends in a ragged point.
-      if (uOnGround < 0.5) d *= smoothstep(uBottom, uBottom + max(radius * 3.0, 40.0) * (0.6 + n), y);
+      d *= mix(smoothstep(uBottom, uBottom + max(radius * 3.0, 40.0) * (0.6 + n), y), 1.0, uOnGround);
       // A wedge's lower part is dust and rain round its smaller whirls.
       d *= mix(1.0, 0.55, uWhirls * smoothstep(0.4, 0.9, down));
       // A dying tornado breaks into pieces.
@@ -258,11 +258,11 @@ const volumeFragment = /* glsl */ `
     }
 
     // The smaller whirls circling inside a wedge.
-    if (uWhirls > 0.0 && uOnGround > 0.5 && down > 0.35 && dist < radius * 1.2) {
+    if (uWhirls > 0.0 && uOnGround > 0.0 && down > 0.35 && dist < radius * 1.2) {
       for (int k = 0; k < 4; k++) {
         float a = uTime * uSpin * 2.2 + float(k) * 1.5708 + y * 0.003;
         float d = smoothstep(0.2 * radius, 0.06 * radius, length(q - 0.62 * radius * vec2(cos(a), sin(a))));
-        d *= smoothstep(0.35, 0.6, down) * 0.05 * uWhirls;
+        d *= smoothstep(0.35, 0.6, down) * 0.05 * uWhirls * uOnGround;
         cloud += d * (1.0 - 0.6 * uTint);
         dust += d * 0.6 * uTint;
       }
@@ -270,11 +270,11 @@ const volumeFragment = /* glsl */ `
 
     // The debris cloud whirling at the foot of a tornado on the ground.
     float high = uFoot * 0.6 + 80.0;
-    if (uOnGround > 0.5 && y < high * 1.6 && dist < uFoot * 1.8 + 140.0) {
+    if (uOnGround > 0.0 && y < high * 1.6 && dist < uFoot * 1.8 + 140.0) {
       float scale = 1.7 / (uFoot * 1.3 + 80.0);
       float n = noise(vec3(turned.x * scale, y / (high * 0.8) - uTime * 0.25, turned.y * scale));
       float spread = uFoot * (1.3 + 0.6 * (n - 0.5)) + 80.0;
-      dust += smoothstep(spread, spread * 0.35, dist) * smoothstep(high * (0.5 + n), 0.0, y) * 0.02 * (1.0 - 0.5 * uBreakup);
+      dust += smoothstep(spread, spread * 0.35, dist) * smoothstep(high * (0.5 + n), 0.0, y) * 0.02 * (1.0 - 0.5 * uBreakup) * uOnGround;
     }
 
     // Dust spinning on the ground under a funnel that has not touched down.
@@ -668,10 +668,13 @@ export function createTornadoView(canvas) {
 
       // The tornado's shape, from the same sums as the filming view's.
       const { name } = tornadoShape(look.strength);
-      const onGround = look.forming >= 1;
-      const size3d = onGround ? 1 - 0.95 * look.dying : 0;
+      // Near the end of forming the funnel's tip comes down to the ground and
+      // widens into the tornado, and the debris cloud grows round its foot.
+      const onGround = touchdown(look.forming);
+      const size3d = 1 - 0.95 * look.dying;
       const hook = tuning.spotters.funnelCloudHook;
-      const reach = funnelReach({ tornado: size3d, tornadoHook: hook + Math.min(look.forming, 1) * (1 - hook) }, hook);
+      const aloft = funnelReach({ tornado: 0, tornadoHook: hook + Math.min(look.forming, 1) * (1 - hook) }, hook);
+      const reach = aloft + (1 - aloft) * onGround;
       const motion = motions[/** @type {keyof typeof motions} */ (name)];
       const u = volumeUniforms;
       let widest = 0;
@@ -679,22 +682,23 @@ export function createTornadoView(canvas) {
         const down = point / (profilePoints - 1);
         const { x, z } = funnelPath(name, down, seconds, look.dying);
         u.uPath.value[point].set(x * metres, z * metres);
-        u.uRadius.value[point] = funnelHalfWidth(look.strength, down, size3d) * metres;
+        const air = funnelHalfWidth(look.strength, down, 0);
+        u.uRadius.value[point] = (air + (funnelHalfWidth(look.strength, down, size3d) - air) * onGround) * metres;
         widest = Math.max(widest, u.uRadius.value[point] + Math.hypot(x, z) * metres);
       }
       time.value = seconds;
       u.uBottom.value = metres * (1 - reach);
-      u.uOnGround.value = onGround ? 1 : 0;
+      u.uOnGround.value = onGround;
       u.uSpin.value = motion.spin;
       u.uRagged.value = motion.ragged;
       u.uWhirls.value = motion.whirls;
-      u.uFoot.value = onGround ? u.uRadius.value[profilePoints - 1] : 0;
+      u.uFoot.value = onGround > 0 ? u.uRadius.value[profilePoints - 1] : 0;
       u.uFunnelR.value = widest * 1.3 + 20;
       u.uWallR.value = Math.max(1100, u.uRadius.value[0] * 2.6);
       u.uRainWrap.value = look.rainWrap;
       u.uTint.value = look.groundTint;
       u.uBreakup.value = Math.max(0, Math.min(1, (look.dying - 0.5) * 2));
-      u.uDust.value = onGround ? 0 : Math.max(0, Math.min(1, (look.forming - 0.55) / 0.4));
+      u.uDust.value = (1 - onGround) * Math.max(0, Math.min(1, (look.forming - 0.55) / 0.4));
       u.uFine.value = quality.fine;
       u.uCoarse.value = quality.coarse;
       u.uLight.value = quality.light;
@@ -706,8 +710,8 @@ export function createTornadoView(canvas) {
       volume.scale.set(half * 2, metres + 1, half * 2);
 
       // The debris: fewer bits as a dying tornado weakens.
-      debris.visible = onGround;
-      debris.count = Math.round(debrisCount * (1 - 0.8 * look.dying));
+      debris.visible = onGround > 0;
+      debris.count = Math.round(debrisCount * (1 - 0.8 * look.dying) * onGround);
       for (let chunk = 0; chunk < debris.count; chunk++) {
         const { x, y, z } = debrisChunk(chunk, seconds, Math.max(u.uFoot.value, 30));
         const middle = u.uPath.value[profilePoints - 1];

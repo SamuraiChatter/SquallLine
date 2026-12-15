@@ -106,6 +106,20 @@ export function funnelHalfWidth(strength, down, tornado) {
   return (top + (foot - top) * down ** 0.6) * thin;
 }
 
+// Over the last part of forming, from this far on, a funnel's tip comes down
+// the rest of the way to the ground and widens into the tornado.
+const touchdownFrom = 0.8;
+
+/**
+ * How far a forming funnel has come down to the ground: 0 while it hangs in
+ * the air, 1 once it is a tornado on the ground, easing in between.
+ * @param {number} forming From 0, nothing yet, to 1, on the ground.
+ */
+export function touchdown(forming) {
+  const t = Math.max(0, Math.min(1, (forming - touchdownFrom) / (1 - touchdownFrom)));
+  return t * t * (3 - 2 * t);
+}
+
 // How hard it has to rain, in dBZ, for the rain to be a blinding sheet: where
 // the radar's red sets in. The lightest rain the radar shows falls as this
 // much of that.
