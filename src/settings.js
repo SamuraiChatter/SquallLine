@@ -123,8 +123,12 @@ export function clear(spot, tornadoMetres) {
 export const roadRight = 260;
 export const roadAhead = 1200;
 
+// How many miles out the section roads run.
+const sectionMiles = 6;
+
 /**
- * Section-line dirt roads: one every mile each way, out to so many miles.
+ * Section-line dirt roads: one every mile each way, out to so many miles
+ * all round.
  * @param {number} miles
  * @returns {Road[]}
  */
@@ -133,8 +137,8 @@ function sectionRoads(miles) {
   const roads = [];
   const far = miles * mile;
   for (let k = -miles; k <= miles; k++) {
-    roads.push({ from: { x: k * mile + roadRight, z: 2000 }, to: { x: k * mile + roadRight, z: -far }, wide: 8, colour: colours.dirtRoad });
-    if (k >= 0) roads.push({ from: { x: -far, z: -k * mile - roadAhead }, to: { x: far, z: -k * mile - roadAhead }, wide: 8, colour: colours.dirtRoad });
+    roads.push({ from: { x: k * mile + roadRight, z: far }, to: { x: k * mile + roadRight, z: -far }, wide: 8, colour: colours.dirtRoad });
+    roads.push({ from: { x: -far, z: -k * mile - roadAhead }, to: { x: far, z: -k * mile - roadAhead }, wide: 8, colour: colours.dirtRoad });
   }
   return roads;
 }
@@ -480,7 +484,7 @@ export const settingNames = {
 export function layOut(name, seed, tornadoMetres) {
   const random = seeded(seed * 7919 + Object.keys(settingNames).indexOf(name) * 104729);
   const setting = empty(Math.floor(random() * 1e6));
-  setting.roads.push(...sectionRoads(6));
+  setting.roads.push(...sectionRoads(sectionMiles));
   switch (name) {
     case 'fields':
       countryside(random, setting, 10);
@@ -557,6 +561,39 @@ export function layOut(name, seed, tornadoMetres) {
 }
 
 /**
+ * A setting all the way round, for a camera that can turn to face any way:
+ * four of its layouts, each from its own seed, a quarter turn apart, on one
+ * grid of section roads. Straight ahead is north. Nothing is kept clear for
+ * a tornado: wherever it is, it comes down among what stands there.
+ * @param {keyof typeof settingNames} name
+ * @param {number} seed
+ * @returns {Setting}
+ */
+export function allRound(name, seed) {
+  const round = layOut(name, seed, Infinity);
+  // Each layout starts with the grid of section roads; the roads after them
+  // are its own, such as a highway or a town's streets.
+  const grid = sectionRoads(sectionMiles).length;
+  for (let quarter = 1; quarter < 4; quarter++) {
+    const more = layOut(name, seed + quarter * 1009, Infinity);
+    const a = (quarter * Math.PI) / 2;
+    /** @template {Spot} T @param {T} spot @returns {T} */
+    const turn = (spot) => ({ ...spot, x: spot.x * Math.cos(a) - spot.z * Math.sin(a), z: spot.x * Math.sin(a) + spot.z * Math.cos(a) });
+    /** @template {Spot & { turn: number }} T @param {T} thing @returns {T} */
+    const turnAbout = (thing) => ({ ...turn(thing), turn: thing.turn - a });
+    round.trees.push(...more.trees.map(turn));
+    round.blocks.push(...more.blocks.map(turnAbout));
+    round.drums.push(...more.drums.map(turn));
+    round.turbines.push(...more.turbines.map(turn));
+    round.pumpjacks.push(...more.pumpjacks.map(turnAbout));
+    round.billboards.push(...more.billboards.map(turnAbout));
+    round.lines.push(...more.lines.map((line) => ({ ...line, poles: line.poles.map(turn) })));
+    round.roads.push(...more.roads.slice(grid).map((road) => ({ ...road, from: turn(road.from), to: turn(road.to) })));
+  }
+  return round;
+}
+
+/**
  * Whether a wire hung between two poles keeps clear of the camera and of
  * where the tornado touches down, as `clear` asks of anything that stands.
  * @param {Spot} a
@@ -570,7 +607,9 @@ export function spanClear(a, b, tornadoMetres) {
     const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
     return { x: a.x + dx * t, z: a.z + dz * t };
   };
-  return clear(nearestOn({ x: 0, z: 0 }), tornadoMetres) && clear(nearestOn({ x: 0, z: -tornadoMetres }), tornadoMetres);
+  if (!clear(nearestOn({ x: 0, z: 0 }), tornadoMetres)) return false;
+  // With no tornado to keep clear of, there is nothing more to check.
+  return !Number.isFinite(tornadoMetres) || clear(nearestOn({ x: 0, z: -tornadoMetres }), tornadoMetres);
 }
 
 // A wind turbine starts turning in this much wind, in miles an hour, turns

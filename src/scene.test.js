@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbzAt, faintestDbz, hailDbz } from './radar.js';
 import { funnelOf, hailCore, inHailCore } from './rules.js';
-import { cameraLens, cloudBase, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, lensDegrees, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
+import { cameraLens, cameraTurn, cloudBase, lightning, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, lensDegrees, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
 
 /**
  * A tree's lean at every tenth of a second for a minute.
@@ -311,4 +311,38 @@ test('a forming 3D funnel reaches as far down as the flat one, and is on the gro
 test('a 3D tornado dies as the tornado shrinks', () => {
   assert.equal(tornadoLife({ tornado: 0.25, tornadoHook: 1 }, 0.85).dying, 0.75);
   assert.ok(tornadoLife({ tornado: 0.01, tornadoHook: 1 }, 0.85).dying > 0.95);
+});
+
+test('the 3D camera turns by the lens while the tornado is in view, and by the compass beyond', () => {
+  assert.equal(cameraTurn(0, 70), -0);
+  assert.equal(cameraTurn(20, 70), -lensDegrees(20, 70));
+  assert.ok(Math.abs(cameraTurn(35, 70) + 35) < 1e-9, 'they meet at the edge of the view');
+  assert.equal(cameraTurn(36, 70), -36);
+  assert.equal(cameraTurn(-120, 70), 120);
+  assert.equal(cameraTurn(180, 70), -180, 'it can turn right round');
+});
+
+test('lightning strikes now and then, flickers and fades, and keeps away from the car', () => {
+  let strikes = new Set();
+  let lit = 0;
+  for (let t = 0; t < 600; t += 0.01) {
+    const bolt = lightning(t, 6);
+    if (!bolt) continue;
+    lit++;
+    strikes.add(bolt.strike);
+    assert.ok(bolt.flash >= 0 && bolt.flash <= 1);
+    assert.ok(bolt.metres >= 2500 && bolt.metres <= 9500);
+    assert.ok(Math.abs(bolt.degrees) <= 75);
+  }
+  // About once in six seconds, with a few slots skipped.
+  assert.ok(strikes.size > 60 && strikes.size < 100, `${strikes.size} strikes`);
+  // Lit only a small part of the time.
+  assert.ok(lit / 60000 < 0.15);
+  // The same moment always gives the same strike.
+  const first = [...strikes][0];
+  const at = Array.from({ length: 60000 }, (_, i) => i / 100).find((t) => lightning(t, 6)?.strike === first) ?? 0;
+  assert.deepEqual(lightning(at, 6), lightning(at, 6));
+  // A strike fades out after its brightest moment.
+  assert.equal(lightning(at, 6)?.flash, 1);
+  assert.ok((lightning(at + 0.5, 6)?.flash ?? 0) < 0.5);
 });
