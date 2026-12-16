@@ -4,7 +4,7 @@ A storm-chasing game for the browser. It is plain HTML, CSS and JavaScript
 modules: no framework, no build step and nothing to install beyond Node.
 
 The game is served at https://squall.samuraichatter.com, from an nginx
-container on the shared server (`Dockerfile`, `nginx.conf`, `compose.yml`).
+container on the shared server (`Dockerfile`, `.dockerignore`, `compose.yml`).
 It is updated by hand after a merge: README.md, "On the server". The old
 GitHub Pages address, https://samuraichatter.github.io/SquallLine/, now serves
 only the `gh-pages` branch: one page that sends visitors to the new address.
@@ -83,8 +83,9 @@ creative lead.
 - Paths in the page are relative, and a file's name is spelled the same way
   everywhere, capitals included. The server tells `Car.png` and `car.png`
   apart.
-- A file the game does not load at play time (a tool, a test, a dev script)
-  goes in `.dockerignore`, so the server does not hand it out.
+- `.dockerignore` lists the files and folders the server hands out, and
+  nothing else gets into the image. A new file or folder at the top level
+  that the game loads needs a line there, or the server answers 404 for it.
 
 ## Public repo
 

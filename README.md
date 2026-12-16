@@ -40,7 +40,18 @@ To check it:
 - `docker network inspect proxy-squall -f '{{range .Containers}}{{.Name}} {{end}}'`
   names `infra-caddy-1` and `squallline-game-1` and nothing else.
 
-The monthly rebuild in the infra README's "Server upkeep" applies here too.
+Only the files and folders `.dockerignore` lets in go into the image. A new
+one the game loads needs a line there, or the server answers 404 for it.
+
+### Updating nginx
+
+nginx is pinned by version and digest in the `Dockerfile`, so it only
+changes when that line does. The infra README's monthly rebuild leaves it as
+it is. On that same first weekend of the month, look on Docker Hub for a
+newer `1.x.y-alpine` tag of `nginx`. Its digest is the `Digest:` line of
+`docker buildx imagetools inspect nginx:<tag>`. Change the tag and digest
+together, merge, and follow "After a merge". To go back, revert that commit
+and do the same.
 
 ## Cost to date at API prices
 
