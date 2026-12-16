@@ -11,7 +11,7 @@
 // @ts-ignore three.js is stored in vendor/ without its type files.
 import * as THREE from 'three';
 import { tuning } from '../tuning.js';
-import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, tornadoMetres, tornadoShape, touchdown } from './scene.js';
+import { cameraLens, debrisChunk, skyDarkness, funnelHalfWidth, funnelPath, funnelReach, tornadoMetres, tornadoShape, touchdown } from './scene.js';
 
 /**
  * What to show.
@@ -31,6 +31,16 @@ import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, torn
  *   ripples the wheat. None if left out.
  * @property {number} [groundSeed] Which fields go where. Each seed lays
  *   them out differently.
+ * @property {number} [groundTurn] How far the fields are turned, in
+ *   radians, as three.js turns things about the upright: the same turn as
+ *   the scenery, so that the fields keep to its roads.
+ * @property {number} [skyShade] How much the sky darkens toward the
+ *   tornado, from 0, not at all, to 1, as the filming view darkens it.
+ * @property {number} [flash] Lightning lighting the storm, from 0, none, to
+ *   1, the brightest.
+ * @property {boolean} [funnel] Whether there is a tornado to draw, or a
+ *   wall cloud lowering for one. Left out, there is. Without, only the storm
+ *   overhead shows.
  */
 
 /** @typedef {ReturnType<typeof createTornadoView>} TornadoView */
@@ -111,9 +121,6 @@ const stormMetres = 30000;
 const fogDensity = 1 / 15000;
 // How many points down the funnel its shape is worked out at.
 const profilePoints = 17;
-// How much darker the cloud a tornado hangs from is when it is drawn alone,
-// to match the filming view's cloud base.
-const aloneBase = 0.3;
 // How many bits of debris fly about a tornado on the ground.
 const debrisCount = 160;
 
@@ -411,18 +418,45 @@ const volumeFragment = /* glsl */ `
   }
 `;
 
+// How finely the sky's darkening toward the tornado is passed to the sky's
+// shader: every so many degrees round from it, out to straight behind.
+const darkStep = 10;
+const darkSteps = 180 / darkStep + 1;
+// The colour the sky darkens toward, red, green and blue from 0 to 1.
+const darkestSky = [0.035, 0.047, 0.063];
+
+// The sky darkening toward the tornado, round the compass, for the sky and
+// the cloud base: `skyDarkness` from `scene.js` at every `darkStep` degrees
+// round from the tornado, and how much of it shows, from 0 to 1.
+const darkToward = /* glsl */ `
+  uniform vec3 uCenter;
+  uniform float uShade;
+  uniform float uDark[${darkSteps}];
+  vec3 darkened(vec3 colour, vec3 look) {
+    float round = degrees(acos(clamp(dot(normalize(look.xz + vec2(1e-5)), normalize(uCenter.xz)), -1.0, 1.0))) / ${darkStep}.0;
+    int below = int(min(floor(round), ${darkSteps - 2}.0));
+    float dark = 0.0;
+    for (int i = 0; i < ${darkSteps - 1}; i++) {
+      if (i == below) dark = mix(uDark[i], uDark[i + 1], round - float(i));
+    }
+    return mix(colour, vec3(${darkestSky.join(', ')}), 0.62 * dark * uShade);
+  }
+`;
+
 // The storm's cloud base, overhead: lumpy and dark, darkest near the
 // tornado, ending far off so a band of open sky shows along the horizon.
 const baseFragment = /* glsl */ `
   ${shared}
   uniform float uTime;
-  uniform vec3 uCenter, uBase;
+  uniform vec3 uBase;
+  ${darkToward}
   varying vec3 vWorld;
   void main() {
     vec2 xz = vWorld.xz;
     float n = noise(vec3(xz.x / 3000.0 + uTime * 0.003, 0.2, xz.y / 3000.0)) * 0.65 + noise(vec3(xz.x / 900.0, 0.6, xz.y / 900.0 + uTime * 0.01)) * 0.35;
     float from = length(xz - uCenter.xz);
     vec3 colour = uBase * (0.45 + 0.9 * (n - 0.5)) * mix(1.0, 0.55, smoothstep(14000.0, 2000.0, from));
+    colour = darkened(colour, normalize(vWorld - cameraPosition));
     gl_FragColor = vec4(fogged(colour, length(vWorld - cameraPosition)), 1.0 - smoothstep(${stormMetres * 0.65}.0, ${stormMetres}.0, from));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -434,11 +468,13 @@ const baseFragment = /* glsl */ `
 const groundFragment = /* glsl */ `
   ${shared}
   uniform vec3 uCenter, uSunDir, uSunColor, uAmbientBottom;
-  uniform float uGroundSeed, uRipple, uRippleBeat, uTime;
+  uniform float uGroundSeed, uRipple, uRippleBeat, uTime, uTurn;
   varying vec3 vWorld;
   float scatter(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   void main() {
-    vec2 field = floor((vWorld.xz + vec2(137.0, 251.0)) / 402.0) + vec2(mod(uGroundSeed, 97.0), mod(floor(uGroundSeed / 97.0), 89.0)) * 13.0;
+    // Where on the turned grid of fields this is.
+    vec2 laid = vec2(vWorld.x * cos(uTurn) - vWorld.z * sin(uTurn), vWorld.x * sin(uTurn) + vWorld.z * cos(uTurn));
+    vec2 field = floor((laid + vec2(137.0, 251.0)) / 402.0) + vec2(mod(uGroundSeed, 97.0), mod(floor(uGroundSeed / 97.0), 89.0)) * 13.0;
     float kind = scatter(field);
     vec3 colour = kind < 0.5 ? mix(vec3(0.2, 0.3, 0.11), vec3(0.42, 0.39, 0.18), scatter(field + 7.0))
       : kind < 0.75 ? vec3(0.4, 0.19, 0.1) : vec3(0.19, 0.28, 0.12);
@@ -451,7 +487,7 @@ const groundFragment = /* glsl */ `
       colour *= 1.0 + uRipple * 0.22 * sin(wave) * smoothstep(0.35, 0.7, gust) * clamp(1.0 - 2.0 * fwidth(wave), 0.0, 1.0);
     }
     // Rows and furrows, faded out where they are too fine to see.
-    float along = (scatter(field + 3.0) < 0.5 ? vWorld.x : vWorld.z) * 0.9;
+    float along = (scatter(field + 3.0) < 0.5 ? laid.x : laid.y) * 0.9;
     colour *= 1.0 + 0.12 * sin(along) * clamp(1.0 - 2.0 * fwidth(along), 0.0, 1.0);
     colour *= 0.8 + 0.4 * noise(vec3(vWorld.x / 900.0, 0.5, vWorld.z / 900.0));
     // Close by, the crop is patchy.
@@ -465,14 +501,19 @@ const groundFragment = /* glsl */ `
   }
 `;
 
+
 // The open sky beyond the storm, seen low along the horizon.
 const skyFragment = /* glsl */ `
   uniform vec3 uHorizon, uZenith, uSunDir, uSunColor;
+  uniform float uFlash;
+  ${darkToward}
   varying vec3 vWorld;
   void main() {
     vec3 look = normalize(vWorld - cameraPosition);
     vec3 colour = mix(uHorizon, uZenith, smoothstep(0.0, 0.35, look.y));
     colour += uSunColor * 0.25 * pow(max(dot(look, uSunDir), 0.0), 8.0);
+    colour = darkened(colour, look);
+    colour += vec3(0.5, 0.53, 0.62) * uFlash;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -484,15 +525,13 @@ const skyFragment = /* glsl */ `
  * into a canvas. Anything added to `scenery` stands on the ground with
  * them, lit and fogged to match.
  *
- * With `alone`, only the tornado and its debris are drawn, over a clear
- * background, for the filming view to lay over its own sky and fields.
+ * Its `scene` and `camera` are there for more to be added, such as the
+ * filming view's weather.
  * @param {HTMLCanvasElement} canvas
- * @param {{ alone?: boolean }} [options]
  */
-export function createTornadoView(canvas, { alone = false } = {}) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !alone, alpha: alone });
+export function createTornadoView(canvas) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 16 / 9, 1.5, 150000);
   const metres = tornadoMetres(tuning.camera.viewDegrees, 1920, 1080);
@@ -510,9 +549,22 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   const shader = (fragmentShader, uniforms, options = {}) =>
     new THREE.ShaderMaterial({ vertexShader: worldVertex, fragmentShader, uniforms: { ...sharedUniforms, ...uniforms }, fog: false, ...options });
 
+  // How dark the sky and the cloud base get toward the tornado.
+  const darkUniforms = { uCenter: { value: center }, uShade: { value: 0 }, uDark: { value: Array.from({ length: darkSteps }, (_, i) => skyDarkness(i * darkStep)) } };
   const sky = new THREE.Mesh(
     new THREE.SphereGeometry(140000, 32, 16),
-    shader(skyFragment, { uHorizon: { value: new THREE.Color() }, uZenith: { value: new THREE.Color() }, uSunDir: { value: sunDir }, uSunColor: { value: sunColor } }, { side: THREE.BackSide, depthWrite: false }),
+    shader(
+      skyFragment,
+      {
+        uHorizon: { value: new THREE.Color() },
+        uZenith: { value: new THREE.Color() },
+        uSunDir: { value: sunDir },
+        uSunColor: { value: sunColor },
+        ...darkUniforms,
+        uFlash: { value: 0 },
+      },
+      { side: THREE.BackSide, depthWrite: false },
+    ),
   );
   sky.renderOrder = -2;
 
@@ -520,15 +572,19 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   const ambientTop = new THREE.Color();
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(stormMetres * 4, stormMetres * 4),
-    shader(groundFragment, { uCenter: { value: center }, uSunDir: { value: sunDir }, uSunColor: { value: sunColor }, uAmbientBottom: { value: ambientBottom }, uGroundSeed: { value: 0 }, uRipple: { value: 0 }, uRippleBeat: { value: 0 }, uTime: { value: 0 } }),
+    shader(groundFragment, { uCenter: { value: center }, uSunDir: { value: sunDir }, uSunColor: { value: sunColor }, uAmbientBottom: { value: ambientBottom }, uGroundSeed: { value: 0 }, uRipple: { value: 0 }, uRippleBeat: { value: 0 }, uTime: { value: 0 }, uTurn: { value: 0 } }),
   );
   ground.rotation.x = -Math.PI / 2;
 
   const baseColor = new THREE.Color();
+  // The cloud base right over the tornado, where the wall cloud hangs from
+  // it: as dark as the sky gets there.
+  const wallBase = new THREE.Color();
+  const darkest = new THREE.Color(...darkestSky);
   const time = { value: 0 };
   const base = new THREE.Mesh(
     new THREE.PlaneGeometry(stormMetres * 4, stormMetres * 4),
-    shader(baseFragment, { uTime: time, uCenter: { value: center }, uBase: { value: baseColor } }, { transparent: true, depthWrite: false }),
+    shader(baseFragment, { uTime: time, uBase: { value: baseColor }, ...darkUniforms }, { transparent: true, depthWrite: false }),
   );
   base.rotation.x = Math.PI / 2;
   base.position.y = metres;
@@ -559,7 +615,7 @@ export function createTornadoView(canvas, { alone = false } = {}) {
     uAmbientTop: { value: ambientTop },
     uAmbientBottom: { value: ambientBottom },
     uCloud: { value: cloudColor },
-    uBase: { value: baseColor },
+    uBase: { value: wallBase },
     uPath: { value: Array.from({ length: profilePoints }, () => new THREE.Vector2()) },
     uRadius: { value: new Array(profilePoints).fill(0) },
     uFine: { value: 0 },
@@ -590,8 +646,7 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   const hemisphere = new THREE.HemisphereLight();
   const sunLight = new THREE.DirectionalLight();
   const scenery = new THREE.Group();
-  scene.add(volume, debris, hemisphere, sunLight, scenery);
-  if (!alone) scene.add(sky, ground, base);
+  scene.add(sky, ground, base, volume, debris, hemisphere, sunLight, scenery, camera);
 
   let quality = qualities.high;
   // The clock at the last frame drawn.
@@ -612,6 +667,8 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   };
 
   return {
+    scene,
+    camera,
     scenery,
     metres,
 
@@ -671,13 +728,18 @@ export function createTornadoView(canvas, { alone = false } = {}) {
       cloudColor.fromArray(mood.cloud);
       fogColor.fromArray(mood.fog);
       baseColor.fromArray(mood.base);
-      // Alone, its wall cloud hangs from the filming view's own cloud base,
-      // which is darker than the 3D one.
-      if (alone) baseColor.multiplyScalar(aloneBase);
-      sky.material.uniforms.uHorizon.value.fromArray(mood.horizon);
-      sky.material.uniforms.uZenith.value.fromArray(mood.zenith);
-      hemisphere.color.copy(ambientTop).multiplyScalar(3);
-      hemisphere.groundColor.copy(ambientBottom).multiplyScalar(2);
+      // Lightning lights up the clouds and everything under them.
+      const flash = look.flash ?? 0;
+      baseColor.multiplyScalar(1 + 2 * flash);
+      cloudColor.multiplyScalar(1 + flash);
+      const skyUniforms = sky.material.uniforms;
+      skyUniforms.uHorizon.value.fromArray(mood.horizon);
+      skyUniforms.uZenith.value.fromArray(mood.zenith);
+      darkUniforms.uShade.value = look.skyShade ?? 0;
+      wallBase.copy(baseColor).lerp(darkest, 0.62 * skyDarkness(0) * darkUniforms.uShade.value);
+      skyUniforms.uFlash.value = flash;
+      hemisphere.color.copy(ambientTop).multiplyScalar(3 * (1 + 2 * flash));
+      hemisphere.groundColor.copy(ambientBottom).multiplyScalar(2 * (1 + flash));
       sunLight.color.copy(sunColor).multiplyScalar(0.6);
       sunLight.position.copy(sunDir);
 
@@ -721,6 +783,7 @@ export function createTornadoView(canvas, { alone = false } = {}) {
       const groundUniforms = ground.material.uniforms;
       groundUniforms.uTime.value = seconds;
       groundUniforms.uGroundSeed.value = look.groundSeed ?? 0;
+      groundUniforms.uTurn.value = look.groundTurn ?? 0;
       groundUniforms.uRipple.value = Math.min(1, (look.wind ?? 0) / 100);
       // The ripples run faster in a stronger wind. Their place is added up
       // a frame at a time, so a change in the wind never jumps them.
@@ -750,7 +813,8 @@ export function createTornadoView(canvas, { alone = false } = {}) {
       volume.scale.set(half * 2, metres + 1, half * 2);
 
       // The debris: fewer bits as a dying tornado weakens.
-      debris.visible = onGround > 0;
+      volume.visible = look.funnel !== false;
+      debris.visible = onGround > 0 && volume.visible;
       debris.count = Math.round(debrisCount * (1 - 0.8 * look.dying) * onGround);
       for (let chunk = 0; chunk < debris.count; chunk++) {
         const { x, y, z } = debrisChunk(chunk, seconds, Math.max(u.uFoot.value, 30));

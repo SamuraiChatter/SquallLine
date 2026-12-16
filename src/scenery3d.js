@@ -20,7 +20,8 @@ import { dustBlown, seeded, turbineMotion, wireSpeed, wireSwing } from './settin
  * @property {number} mph The wind at the car.
  * @property {number} seconds The clock.
  * @property {{ x: number, z: number }} tornado Where the tornado touches
- *   down, in metres.
+ *   down, in metres, measured as the scenery is laid out: turning the
+ *   scenery's group turns it too.
  */
 
 /**
@@ -151,18 +152,18 @@ function bend(material, wind) {
       .replace('#include <common>', '#include <common>\nuniform float uLean, uSway, uBeat;\nuniform vec2 uTornado;')
       .replace(
         '#include <project_vertex>',
-        `vec4 worldPos = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
-        vec4 foot = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        `vec4 placedPos = instanceMatrix * vec4(transformed, 1.0);
+        vec4 foot = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
         float tall = length(instanceMatrix[1].xyz);
-        float up = clamp((worldPos.y - foot.y) / max(tall, 0.01), 0.0, 1.0);
+        float up = clamp((placedPos.y - foot.y) / max(tall, 0.01), 0.0, 1.0);
         vec2 toward = uTornado - foot.xz;
         toward /= max(length(toward), 1.0);
         // Each tree sways in its own time.
         float phase = foot.x * 0.137 + foot.z * 0.071;
         float bend = uLean + uSway * (sin(uBeat + phase) * 0.8 + sin(uBeat * 2.3 + phase * 3.0) * 0.2);
-        worldPos.xz += toward * bend * up * up * tall;
-        worldPos.y -= 0.35 * bend * bend * up * up * tall;
-        vec4 mvPosition = viewMatrix * worldPos;
+        placedPos.xz += toward * bend * up * up * tall;
+        placedPos.y -= 0.35 * bend * bend * up * up * tall;
+        vec4 mvPosition = modelViewMatrix * placedPos;
         gl_Position = projectionMatrix * mvPosition;`,
       );
   };

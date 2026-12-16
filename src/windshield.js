@@ -1,49 +1,63 @@
 // The windshield view: what the player sees while pulled over to film.
 //
-// The view is flat layers, painted back to front. The tornado is drawn in 3D
-// by `tornado3d.js` and laid between the sky and the trees; where a browser
-// cannot draw it, or draws it too slowly, a flat tornado shows instead. Most
-// other layers are placeholders drawn in code, named after the picture file
-// that will replace it. The name is written on the placeholder so it is easy
-// to see which drawing goes where.
+// The view is one 3D scene: the tornado from `tornado3d.js` under its storm
+// sky, the scenery from `scenery3d.js` and the weather from `weather3d.js`.
+// The money, viewfinder box, dash radar and messages are painted over it.
+// Where a browser cannot draw the 3D scene, or draws it too slowly, the view
+// is flat layers painted back to front instead. Most of those are
+// placeholders drawn in code, named after the picture file that would
+// replace it, with the name written on it.
 
 import { tuning } from '../tuning.js';
 import { drawDashRadar } from './draw.js';
 import { dbzAt } from './radar.js';
 import { anchorWait, cameraOffFunnel, inDebrisZone, insideTornado, milesToFunnel, payPerSecond, tornadoInFrame, windMph } from './rules.js';
-import { cloudBase, funnelHalfWidth, funnelReach, hailAmount, horizonDown, lensDegrees, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoShape, treeLean } from './scene.js';
+import { cameraTurn, cloudBase, funnelHalfWidth, funnelReach, hailAmount, horizonDown, lightning, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoShape, treeLean } from './scene.js';
+import { allRound, toward } from './settings.js';
 import { input } from './taps.js';
 
-// The qualities the 3D tornado can be drawn at, finest first.
+// The qualities the 3D view can be drawn at, finest first.
 const qualities = /** @type {const} */ (['high', 'medium', 'phone']);
+// The scenery round the car, until it is picked from the map: open fields
+// with rows of trees, the same every time.
+const fields = allRound('fields', 1);
 
 /**
- * The 3D tornado, once three.js has loaded, if this browser can draw it.
- * @type {{ view: import('./tornado3d.js').TornadoView, canvas: HTMLCanvasElement, quality: number } | null}
+ * The 3D view, once three.js has loaded, if this browser can draw it.
+ * @type {{
+ *   view: import('./tornado3d.js').TornadoView,
+ *   canvas: HTMLCanvasElement,
+ *   quality: number,
+ *   scenery: { group: any, update: (weather: import('./scenery3d.js').Weather) => void },
+ *   weather: { update: (now: import('./weather3d.js').WeatherNow) => void },
+ * } | null}
  */
-let tornado3d = null;
+let view3d = null;
 // three.js is loaded on its own, so a browser that cannot load it still plays
-// with the flat tornado.
-import('./tornado3d.js')
-  .then(({ createTornadoView }) => {
+// with the flat view.
+Promise.all([import('./tornado3d.js'), import('./scenery3d.js'), import('./weather3d.js')])
+  .then(([{ createTornadoView }, { buildSetting }, { createWeather }]) => {
     const canvas = document.createElement('canvas');
     // Creating the view fails where there is no WebGL.
-    const view = createTornadoView(canvas, { alone: true });
+    const view = createTornadoView(canvas);
     // A lost WebGL context, such as after the graphics card resets, draws
-    // nothing from then on: leave it to the flat tornado.
+    // nothing from then on: leave it to the flat view.
     canvas.addEventListener('webglcontextlost', () => {
-      tornado3d = null;
+      view3d = null;
     });
     const { desktopQuality, phoneQuality } = tuning.tornado3d;
     const quality = Math.max(0, qualities.indexOf(/** @type {any} */ (matchMedia('(pointer: coarse)').matches ? phoneQuality : desktopQuality)));
     view.setQuality(qualities[quality]);
-    tornado3d = { view, canvas, quality };
+    const scenery = buildSetting(fields);
+    view.scenery.add(scenery.group);
+    const weather = createWeather(view.scene, view.camera, view.metres);
+    view3d = { view, canvas, quality, scenery, weather };
   })
   .catch(() => {});
 
 // How many frames the filming view has drawn.
 let windshieldFrames = 0;
-// The frame rate the 3D tornado is drawn at, counted over a few seconds at a
+// The frame rate the 3D view is drawn at, counted over a few seconds at a
 // time: which of the filming view's frames was the last one with the 3D
 // tornado in it, and when the count started and how many frames since.
 // `since` is null while counting has to start again.
@@ -59,21 +73,20 @@ if (typeof document !== 'undefined') {
 
 /**
  * Says that a frame went by without the filming view, so the time spent
- * driving is not taken for slow frames of the 3D tornado.
+ * driving is not taken for slow frames of the 3D view.
  */
 export function notFilming() {
   frameCount.since = null;
 }
 
 /**
- * Counts a frame of the 3D tornado. Too few a second, and it is drawn less
+ * Counts a frame of the 3D view. Too few a second, and it is drawn less
  * finely, or not at all once it is as coarse as it gets.
  * @param {number} now In milliseconds, taken before the frame was drawn.
  */
 function countFrame(now) {
-  if (!tornado3d) return;
-  // After a break from the 3D tornado while filming (the tornado out of
-  // view, or the flat one drawn), the first frame may also be getting the 3D view ready, which is
+  if (!view3d) return;
+  // After a break from the 3D view while filming (the flat view drawn), the first frame may also be getting the 3D view ready, which is
   // slow once. Counting starts from the frame after it.
   const broke = frameCount.at !== windshieldFrames - 1;
   frameCount.at = windshieldFrames;
@@ -92,60 +105,77 @@ function countFrame(now) {
   frameCount.since = now;
   frameCount.frames = 0;
   if (perSecond >= tuning.tornado3d.lowestFramesPerSecond) return;
-  if (tornado3d.quality === qualities.length - 1) {
-    tornado3d = null;
+  if (view3d.quality === qualities.length - 1) {
+    view3d = null;
     return;
   }
-  tornado3d.quality++;
-  tornado3d.view.setQuality(qualities[tornado3d.quality]);
+  view3d.quality++;
+  view3d.view.setQuality(qualities[view3d.quality]);
 }
 
 /**
- * Lays the 3D tornado over the view, if this browser can draw it.
+ * Draws the 3D view, if this browser can.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./rules.js').GameState} state
+ * @param {import('./rules.js').Tuning} day The numbers today plays by.
  * @param {number} seconds The clock.
- * @param {number} top How far down the screen the top of the funnel is, in
- *   pixels. The flat view's cloud covers it, and nothing of the 3D tornado
- *   shows above it.
  * @returns {boolean} Whether it was drawn.
  */
-function drawTornado3d(ctx, state, seconds, top) {
-  if (!tornado3d) return false;
+function drawView3d(ctx, state, day, seconds) {
+  if (!view3d) return false;
   const { width, height } = ctx.canvas;
   const { storm } = state;
   const { forming, dying } = tornadoLife(storm, tuning.spotters.funnelCloudHook);
   const name = /** @type {'rope' | 'cone' | 'wedge'} */ (tornadoShape(storm.strength).name);
-  const { viewDegrees } = tuning.camera;
+  const off = cameraOffFunnel(state);
+  const miles = shownMiles(milesToFunnel(state));
+  // The scenery keeps to the compass: it is turned so that the tornado's
+  // bearing from the car lies straight ahead of the 3D camera's start.
+  const bearing = state.camera + off;
+  const turn = (bearing * Math.PI) / 180;
+  const mph = storm.tornado > 0 ? windMph(milesToFunnel(state), storm.strength, day) : 0;
+  const strike = lightning(seconds, tuning.tornado3d.lightningEverySeconds);
   try {
-    tornado3d.view.draw(
+    view3d.scenery.group.rotation.y = turn;
+    view3d.scenery.update({ mph, seconds, tornado: toward(bearing, miles * 1609.344) });
+    view3d.weather.update({
+      seconds,
+      rain: rainAmount(dbzAt(state.car, storm, day, tuning.radar.hookDbz, Math.floor(state.beam))),
+      slant: rainSlant(mph),
+      hail: hailAmount(state.car, storm, day),
+      debris: inDebrisZone(state, day),
+      inside: insideTornado(state, day),
+      lightning: strike,
+    });
+    view3d.view.draw(
       {
         strength: storm.strength,
-        miles: shownMiles(milesToFunnel(state)),
-        // How far right of the tornado the camera points.
-        cameraDegrees: -lensDegrees(cameraOffFunnel(state), viewDegrees),
+        miles,
+        cameraDegrees: cameraTurn(off, tuning.camera.viewDegrees),
         forming,
         dying,
         rainWrap: tuning.tornado3d.rainWrap[name],
         groundTint: tuning.tornado3d.groundTint,
         lighting: /** @type {'front' | 'back' | 'dim'} */ (tuning.tornado3d.lighting),
+        wind: mph,
+        groundSeed: fields.groundSeed,
+        groundTurn: turn,
+        skyShade: 1,
+        flash: strike?.flash ?? 0,
+        // Until a funnel starts to come down, the flat view shows no wall
+        // cloud either.
+        funnel: funnelReach(storm, tuning.spotters.funnelCloudHook) > 0,
       },
       seconds,
       { width, height },
     );
   } catch {
     // A view that has stopped working, such as one whose WebGL was lost,
-    // leaves the flat tornado to it.
-    tornado3d = null;
+    // leaves the flat view to it.
+    view3d = null;
     return false;
   }
-  // The near side of its wall cloud would rise above the flat cloud base.
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, top, width, height - top);
-  ctx.clip();
-  ctx.drawImage(tornado3d.canvas, 0, 0, width, height);
-  ctx.restore();
+  ctx.drawImage(view3d.canvas, 0, 0, width, height);
   countFrame(seconds * 1000);
   return true;
 }
@@ -325,8 +355,8 @@ function drawTreeLine(ctx, state, day, seconds, horizon) {
  * Paints the tornado: a funnel that turns, hanging from the cloud. How far
  * left or right it sits follows its direction from the car, its size how
  * near it is, and its shape its strength. A funnel that is still forming
- * reaches part of the way down. The funnel is the 3D one where it can be
- * drawn, and a flat one where not.
+ * reaches part of the way down. It is the flat view's: the 3D view has its
+ * own.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./rules.js').GameState} state
  * @param {number} seconds The clock.
@@ -350,26 +380,17 @@ function drawTornado(ctx, state, seconds, horizon) {
 
   // The storm's own cloud comes down from the cloud base to the top of the
   // funnel: the further off the tornado, the lower on the screen that is.
-  const cloud = () => {
-    ctx.fillStyle = '#171c22';
-    ctx.beginPath();
-    const lumps = 5;
-    for (let lump = 0; lump <= lumps; lump++) {
-      const down = lump / lumps;
-      const y = deck * 0.8 + (top - deck * 0.8) * down;
-      const wide = tall * topWide * (3 - 1.6 * down) + 240 - 190 * down;
-      ctx.moveTo(x + wide, y);
-      ctx.ellipse(x + Math.sin(lump * 2.1 + seconds * 0.2) * 12, y, wide, Math.max(18, (top - deck * 0.8) / lumps) + 14, 0, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  };
-
-  // The 3D tornado's wall cloud lowers from under that cloud.
-  if (Math.abs(cameraOffFunnel(state)) <= tuning.camera.viewDegrees && drawTornado3d(ctx, state, seconds, top - 10)) {
-    cloud();
-    return;
+  ctx.fillStyle = '#171c22';
+  ctx.beginPath();
+  const lumps = 5;
+  for (let lump = 0; lump <= lumps; lump++) {
+    const down = lump / lumps;
+    const y = deck * 0.8 + (top - deck * 0.8) * down;
+    const wide = tall * topWide * (3 - 1.6 * down) + 240 - 190 * down;
+    ctx.moveTo(x + wide, y);
+    ctx.ellipse(x + Math.sin(lump * 2.1 + seconds * 0.2) * 12, y, wide, Math.max(18, (top - deck * 0.8) / lumps) + 14, 0, 0, Math.PI * 2);
   }
-  cloud();
+  ctx.fill();
 
   // The funnel's edges, row by row from the cloud down. They are ragged, and
   // waver with the clock, each side in its own time.
@@ -508,19 +529,17 @@ function drawRain(ctx, state, day, seconds) {
 }
 
 /**
- * Paints the windshield view.
+ * Paints the flat view, for a browser that cannot draw the 3D one: sky,
+ * fields, tornado, trees and weather, back to front.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./rules.js').GameState} state
  * @param {import('./rules.js').Tuning} day The numbers today plays by.
+ * @param {number} seconds The clock.
+ * @param {number} horizon How far down the screen the horizon is, in pixels.
+ * @param {boolean} direct Whether the car is inside the tornado.
  */
-export function drawWindshield(ctx, state, day) {
+function drawFlatView(ctx, state, day, seconds, horizon, direct) {
   const { width, height } = ctx.canvas;
-  const horizon = height * horizonDown;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-
-  // Everything that moves by itself keeps time by the clock.
-  const seconds = performance.now() / 1000;
-  windshieldFrames++;
   drawSkyAndGround(ctx, state, seconds, horizon);
 
   const { storm } = state;
@@ -536,7 +555,6 @@ export function drawWindshield(ctx, state, day) {
 
   // art/inside-tornado.png: the direct hit. The tornado is all around, so
   // its wall fills the view and whirls past.
-  const direct = insideTornado(state, day);
   if (direct) {
     ctx.fillStyle = '#14181d';
     ctx.fillRect(0, 0, width, height);
@@ -576,6 +594,24 @@ export function drawWindshield(ctx, state, day) {
     }
     label(ctx, 'art/hail.png', width * 0.05, height * 0.27);
   }
+}
+
+/**
+ * Paints the windshield view.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {import('./rules.js').GameState} state
+ * @param {import('./rules.js').Tuning} day The numbers today plays by.
+ */
+export function drawWindshield(ctx, state, day) {
+  const { width, height } = ctx.canvas;
+  const horizon = height * horizonDown;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  // Everything that moves by itself keeps time by the clock.
+  const seconds = performance.now() / 1000;
+  windshieldFrames++;
+  const direct = insideTornado(state, day);
+  if (!drawView3d(ctx, state, day, seconds)) drawFlatView(ctx, state, day, seconds, horizon, direct);
 
   // art/skirts.png: the skirts come down over the bottom of the windows as
   // the vehicle anchors.
