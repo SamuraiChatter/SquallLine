@@ -28,7 +28,9 @@ for (const [name, value] of address.searchParams) {
   else if (field instanceof HTMLSelectElement && ![...field.options].some((option) => option.value === value)) continue;
   else field.value = value;
 }
-const stopped = address.searchParams.has('t') ? Number(address.searchParams.get('t')) : null;
+// A stopped clock that is not a number, from a mistyped link, is ignored.
+const stoppedAt = Number(address.searchParams.get('t') ?? NaN);
+const stopped = Number.isFinite(stoppedAt) ? stoppedAt : null;
 if (address.searchParams.has('bare')) document.body.classList.add('bare');
 /** @type {HTMLElement} */ (document.querySelector('.toggle')).addEventListener('click', () => {
   form.hidden = !form.hidden;
