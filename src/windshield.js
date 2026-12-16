@@ -28,11 +28,31 @@ const fields = allRound('fields', 1);
  *   view: import('./tornado3d.js').TornadoView,
  *   canvas: HTMLCanvasElement,
  *   quality: number,
- *   scenery: { group: any, update: (weather: import('./scenery3d.js').Weather) => void },
- *   weather: { update: (now: import('./weather3d.js').WeatherNow) => void },
+ *   scenery: { group: any, update: (weather: import('./scenery3d.js').Weather) => void, dispose: () => void },
+ *   weather: { update: (now: import('./weather3d.js').WeatherNow) => void, dispose: () => void },
  * } | null}
  */
 let view3d = null;
+
+/**
+ * Gives up the 3D view for the rest of the visit, leaving the filming view
+ * to the flat one, and frees what it held on the graphics card.
+ * @param {string} why What went wrong, for the console.
+ * @param {unknown} [error]
+ */
+function drop3d(why, error) {
+  console.warn(`The filming view is drawn flat from now on: ${why}`, error ?? '');
+  const dropped = view3d;
+  view3d = null;
+  if (!dropped) return;
+  try {
+    dropped.weather.dispose();
+    dropped.scenery.dispose();
+    dropped.view.dispose();
+  } catch {
+    // A lost WebGL context may have little left to free.
+  }
+}
 // three.js is loaded on its own, so a browser that cannot load it still plays
 // with the flat view.
 Promise.all([import('./tornado3d.js'), import('./scenery3d.js'), import('./weather3d.js')])
@@ -42,9 +62,7 @@ Promise.all([import('./tornado3d.js'), import('./scenery3d.js'), import('./weath
     const view = createTornadoView(canvas);
     // A lost WebGL context, such as after the graphics card resets, draws
     // nothing from then on: leave it to the flat view.
-    canvas.addEventListener('webglcontextlost', () => {
-      view3d = null;
-    });
+    canvas.addEventListener('webglcontextlost', () => drop3d('the graphics card reset'));
     const { desktopQuality, phoneQuality } = tuning.tornado3d;
     const quality = Math.max(0, qualities.indexOf(/** @type {any} */ (matchMedia('(pointer: coarse)').matches ? phoneQuality : desktopQuality)));
     view.setQuality(qualities[quality]);
@@ -53,7 +71,7 @@ Promise.all([import('./tornado3d.js'), import('./scenery3d.js'), import('./weath
     const weather = createWeather(view.scene, view.camera, view.metres);
     view3d = { view, canvas, quality, scenery, weather };
   })
-  .catch(() => {});
+  .catch((error) => console.warn('The filming view is drawn flat: 3D could not start here.', error));
 
 // How many frames the filming view has drawn.
 let windshieldFrames = 0;
@@ -106,7 +124,7 @@ function countFrame(now) {
   frameCount.frames = 0;
   if (perSecond >= tuning.tornado3d.lowestFramesPerSecond) return;
   if (view3d.quality === qualities.length - 1) {
-    view3d = null;
+    drop3d(`only ${perSecond.toFixed(1)} frames a second, even at the coarsest quality`);
     return;
   }
   view3d.quality++;
@@ -169,10 +187,10 @@ function drawView3d(ctx, state, day, seconds) {
       seconds,
       { width, height },
     );
-  } catch {
+  } catch (error) {
     // A view that has stopped working, such as one whose WebGL was lost,
     // leaves the flat view to it.
-    view3d = null;
+    drop3d('drawing it failed', error);
     return false;
   }
   ctx.drawImage(view3d.canvas, 0, 0, width, height);

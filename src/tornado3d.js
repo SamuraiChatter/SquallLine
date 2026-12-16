@@ -679,6 +679,25 @@ export function createTornadoView(canvas) {
     },
 
     /**
+     * Frees what the view holds on the graphics card: its shapes, materials
+     * and textures, and the renderer. Anything added to `scenery` is freed
+     * by whoever added it, first.
+     */
+    dispose() {
+      orbit?.dispose();
+      scene.remove(scenery);
+      scene.traverse((/** @type {any} */ object) => {
+        object.geometry?.dispose();
+        object.material?.dispose();
+      });
+      noise.dispose();
+      solid.depthTexture?.dispose();
+      solid.dispose();
+      depthOnly.dispose();
+      renderer.dispose();
+    },
+
+    /**
      * Lets the mouse or a finger fly the camera round the tornado, or puts
      * the camera back where the filming view has it.
      * @param {any} Controls three.js's OrbitControls, or null.
