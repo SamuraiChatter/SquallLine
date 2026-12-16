@@ -68,8 +68,9 @@ creative lead.
   links to it. `src/storms.js` holds its sums and reads and writes storm
   files, and has tests.
 - `tornado.html` and `src/tornado-page.js` are the 3D tornado test page: the
-  tornado in front of rough stand-in backgrounds, with controls for its
-  strength, distance, forming, dying, rain-wrap, the light and the quality.
+  tornado in front of the nine 3D backgrounds, with controls for its
+  strength, distance, forming, dying, rain-wrap, the light, the quality, the
+  background and its seed, and the wind.
   Nothing in the game links to it. Its settings are copied into the page's
   address, so a view can be shared as a link; `t=<seconds>` stops the clock
   and `bare` hides the controls, for screenshots.
@@ -83,6 +84,14 @@ creative lead.
   `tuning.js`. Where WebGL is missing, or the filming view runs too slowly
   even at the coarsest quality, the flat tornado in `src/windshield.js` draws
   instead.
+- `src/settings.js` holds the sums behind the nine 3D backgrounds (fields,
+  tree line, farmstead, town, city, highway, pumpjacks, wind farm, power
+  lines): where everything in each stands, built from a seed so the same
+  seed always gives the same layout, and how the wind turns turbines, swings
+  wires and lifts dust. It never touches three.js or the page, and has its
+  own tests. `src/scenery3d.js` builds the 3D scenery from those layouts and
+  moves it in the wind at the car; trees lean by `treeWind` in
+  `src/scene.js`, the same sum the flat trees use.
 - `vendor/three/` holds three.js 0.187.0, unchanged, with its MIT licence, and
   its orbit controls. A page that uses it names it in an import map, as
   `index.html` and `tornado.html` do. `jsconfig.json` leaves it out of type checking.
