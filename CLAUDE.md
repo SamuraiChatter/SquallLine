@@ -94,11 +94,17 @@ creative lead.
   seed always gives the same layout, and how the wind turns turbines, swings
   wires and lifts dust. It never touches three.js or the page, and has its
   own tests. `allRound` lays a setting all round the compass, for the
-  filming view, where the camera can turn any way; until the scenery is
-  picked from the map, the filming view shows the fields. `src/scenery3d.js`
+  filming view, where the camera can turn any way, and `sceneryFrom` lays
+  the map's places in sight over it. `src/scenery3d.js`
   builds the 3D scenery from those layouts and
   moves it in the wind at the car; trees lean by `treeWind` in
   `src/scene.js`, the same sum the flat trees use.
+- `src/places.js` holds the sums that pick the filming view's scenery from
+  the map: which places are near enough to show (how far each kind can be
+  seen is in `tuning.js`), which way and how far off each is, a seed from
+  each place's name so it looks the same every visit, and what the open
+  country round the car is. It never touches the canvas or the page, and
+  has its own tests.
 - `vendor/three/` holds three.js 0.187.0, unchanged, with its MIT licence, and
   its orbit controls. A page that uses it names it in an import map, as
   `index.html` and `tornado.html` do. `jsconfig.json` leaves it out of type checking.
