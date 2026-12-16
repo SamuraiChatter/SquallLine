@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbzAt, faintestDbz, hailDbz } from './radar.js';
 import { funnelOf, hailCore, inHailCore } from './rules.js';
-import { funnelHalfWidth, funnelReach, hailAmount, rainAmount, rainSlant, skyDarkness, tornadoShape, treeLean } from './scene.js';
+import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, rainAmount, rainSlant, skyDarkness, tallAtOneMile, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
 
 /**
  * A tree's lean at every tenth of a second for a minute.
@@ -193,4 +193,74 @@ test('hail thins out the same way across the core as along it', () => {
   const miles = (1.1 * day.hail.coreMilesWide) / Math.SQRT2;
   const across = hailAmount({ x: core.x - miles, y: core.y + miles }, storm, day);
   assert.ok(Math.abs(across - hailOut(1.1)) < 1e-9);
+});
+
+test('a 3D camera puts the horizon where the filming view has it, and sees as wide', () => {
+  const { fullHeight, fovY } = cameraLens(70, 1920, 1080);
+  // The camera looks level, so the horizon is halfway down the taller
+  // picture: 0.62 of the way down the part shown.
+  assert.ok(Math.abs(fullHeight / 2 - horizonDown * 1080) < 1e-9);
+  const across = 2 * Math.atan(Math.tan((fovY * Math.PI) / 360) * (1920 / fullHeight));
+  assert.ok(Math.abs((across * 180) / Math.PI - 70) < 1e-9);
+});
+
+test('a 3D tornado stands as tall as the filming view draws one, at any distance', () => {
+  const { fullHeight, fovY } = cameraLens(70, 1920, 1080);
+  const focal = fullHeight / 2 / Math.tan((fovY * Math.PI) / 360);
+  const metres = tornadoMetres(70, 1920, 1080);
+  for (const miles of [1, 2, 5, 9]) {
+    const pixels = (focal * metres) / (miles * 1609.344);
+    assert.ok(Math.abs(pixels - (horizonDown * 1080 * tallAtOneMile) / miles) < 1e-6);
+  }
+  // About as high as a real storm's cloud base.
+  assert.ok(metres > 900 && metres < 1600, `${metres}`);
+});
+
+test('a funnel hangs straight down from its cloud and wanders below it', () => {
+  for (const name of ['rope', 'cone', 'wedge']) {
+    assert.deepEqual(funnelPath(name, 0, 12.5), { x: 0, z: 0 });
+  }
+});
+
+test('a rope snakes about more than a cone, and a cone more than a wedge', () => {
+  /** @param {string} name */
+  const widest = (name) => Math.max(...Array.from({ length: 300 }, (_, i) => Math.hypot(funnelPath(name, 1, i / 5).x, funnelPath(name, 1, i / 5).z)));
+  assert.ok(widest('rope') > widest('cone') * 2);
+  assert.ok(widest('cone') > widest('wedge'));
+});
+
+test('a dying tornado tilts, its foot trailing away from under its cloud', () => {
+  /** @param {number} dying */
+  const meanX = (dying) => middle(Array.from({ length: 300 }, (_, i) => funnelPath('rope', 1, i / 5, dying).x));
+  assert.ok(Math.abs(meanX(0)) < 0.02);
+  assert.ok(meanX(1) > 0.2);
+});
+
+test('debris circles the foot of the tornado, lifted and flung out, never underground', () => {
+  const foot = 100;
+  const chunks = Array.from({ length: 50 }, (_, chunk) => Array.from({ length: 200 }, (_, i) => debrisChunk(chunk, i / 4, foot))).flat();
+  assert.ok(chunks.every(({ y }) => y >= 0));
+  assert.ok(chunks.every(({ x, z }) => Math.hypot(x, z) <= foot * 3));
+  assert.ok(Math.max(...chunks.map(({ y }) => y)) > foot * 0.5, 'nothing is lifted');
+  assert.ok(Math.min(...chunks.map(({ x, z }) => Math.hypot(x, z))) < foot, 'nothing is near the foot');
+});
+
+test('each bit of debris keeps moving, and they do not move together', () => {
+  const a = debrisChunk(3, 10, 100);
+  assert.notDeepEqual(debrisChunk(3, 10.5, 100), a);
+  assert.notDeepEqual(debrisChunk(4, 10, 100), a);
+  assert.deepEqual(debrisChunk(3, 10, 100), a);
+});
+
+test('a funnel comes down to the ground smoothly over the end of forming', () => {
+  assert.equal(touchdown(0), 0);
+  assert.equal(touchdown(0.7), 0);
+  assert.equal(touchdown(1), 1);
+  let last = 0;
+  for (let forming = 0.8; forming <= 1.0001; forming += 0.02) {
+    const now = touchdown(forming);
+    // No step bigger than a fifth of the way between slider notches.
+    assert.ok(now >= last && now - last < 0.2, `forming ${forming.toFixed(2)}: ${last} to ${now}`);
+    last = now;
+  }
 });
