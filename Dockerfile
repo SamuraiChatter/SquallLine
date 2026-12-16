@@ -19,6 +19,9 @@ FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e72
 #   pages' empty icon.
 # - absolute_redirect off: nginx sees plain HTTP from the proxy, so a redirect
 #   it writes out in full (/src to /src/) would send the browser to http://.
+# - The content folders hold pictures, sounds and data, never scripts or
+#   pages, so a script slipped in with the art (say, one an SVG loads) is
+#   never served. The game's own scripts are src/ and tuning.js.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 80;
@@ -29,6 +32,10 @@ server {
     add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
+
+    location ~* ^/(art|data|sounds|storms)/.*\.(m?js|html?|xhtml|xml)$ {
+        return 404;
+    }
 }
 EOF
 
