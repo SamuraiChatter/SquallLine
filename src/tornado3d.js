@@ -29,6 +29,8 @@ import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, torn
  * @property {keyof typeof lightings} lighting
  */
 
+/** @typedef {ReturnType<typeof createTornadoView>} TornadoView */
+
 // How much each quality draws: the share of the screen's pixels, how many
 // steps the funnel and the rest of the volume each get along a line of
 // sight, and how many steps light gets on its way in from the sun.
@@ -87,13 +89,13 @@ export const lightings = {
   },
 };
 
-// How each shape of tornado moves: how fast it turns, in radians a second,
-// and how ragged its edge is. A rope whips round, a wedge churns slowly. A
-// wedge alone has smaller whirls circling inside it.
+// How each shape of tornado moves: how ragged its edge is, and whether it
+// has smaller whirls circling inside it, as a wedge alone does. How fast
+// each turns is in `tuning.js`.
 const motions = {
-  rope: { spin: 1.5, ragged: 0.35, whirls: 0 },
-  cone: { spin: 0.8, ragged: 0.25, whirls: 0 },
-  wedge: { spin: 0.45, ragged: 0.4, whirls: 1 },
+  rope: { ragged: 0.35, whirls: 0 },
+  cone: { ragged: 0.25, whirls: 0 },
+  wedge: { ragged: 0.4, whirls: 1 },
 };
 
 // The camera's height above the ground, in metres: a chaser standing by
@@ -105,6 +107,9 @@ const stormMetres = 30000;
 const fogDensity = 1 / 15000;
 // How many points down the funnel its shape is worked out at.
 const profilePoints = 17;
+// How much darker the cloud a tornado hangs from is when it is drawn alone,
+// to match the filming view's cloud base.
+const aloneBase = 0.3;
 // How many bits of debris fly about a tornado on the ground.
 const debrisCount = 160;
 
@@ -465,11 +470,16 @@ const skyFragment = /* glsl */ `
  * Makes the 3D view: the tornado, the storm round it and the ground, drawn
  * into a canvas. Anything added to `scenery` stands on the ground with
  * them, lit and fogged to match.
+ *
+ * With `alone`, only the tornado and its debris are drawn, over a clear
+ * background, for the filming view to lay over its own sky and fields.
  * @param {HTMLCanvasElement} canvas
+ * @param {{ alone?: boolean }} [options]
  */
-export function createTornadoView(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+export function createTornadoView(canvas, { alone = false } = {}) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !alone, alpha: alone });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 16 / 9, 1.5, 150000);
   const metres = tornadoMetres(tuning.camera.viewDegrees, 1920, 1080);
@@ -567,7 +577,8 @@ export function createTornadoView(canvas) {
   const hemisphere = new THREE.HemisphereLight();
   const sunLight = new THREE.DirectionalLight();
   const scenery = new THREE.Group();
-  scene.add(sky, ground, base, volume, debris, hemisphere, sunLight, scenery);
+  scene.add(volume, debris, hemisphere, sunLight, scenery);
+  if (!alone) scene.add(sky, ground, base);
 
   let quality = qualities.high;
   /** @type {any} */
@@ -618,16 +629,17 @@ export function createTornadoView(canvas) {
      * Draws one frame.
      * @param {TornadoLook} look
      * @param {number} seconds The clock.
+     * @param {{ width: number, height: number }} [picture] How big a
+     *   picture to draw, before the quality's share of its pixels is taken.
+     *   Left out, the canvas's size on the page at the screen's sharpness.
      */
-    draw(look, seconds) {
-      // Match the canvas's size on the page, at the quality's share of its
-      // pixels.
-      const width = canvas.clientWidth;
-      const height = canvas.clientHeight;
+    draw(look, seconds, picture) {
+      const width = picture?.width ?? canvas.clientWidth;
+      const height = picture?.height ?? canvas.clientHeight;
       if (width !== size.width || height !== size.height) {
         size.width = width;
         size.height = height;
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * quality.scale);
+        renderer.setPixelRatio((picture ? 1 : Math.min(window.devicePixelRatio, 2)) * quality.scale);
         renderer.setSize(width, height, false);
         if (orbit) camera.aspect = width / height;
         else aim();
@@ -643,6 +655,9 @@ export function createTornadoView(canvas) {
       cloudColor.fromArray(mood.cloud);
       fogColor.fromArray(mood.fog);
       baseColor.fromArray(mood.base);
+      // Alone, its wall cloud hangs from the filming view's own cloud base,
+      // which is darker than the 3D one.
+      if (alone) baseColor.multiplyScalar(aloneBase);
       sky.material.uniforms.uHorizon.value.fromArray(mood.horizon);
       sky.material.uniforms.uZenith.value.fromArray(mood.zenith);
       hemisphere.color.copy(ambientTop).multiplyScalar(3);
@@ -689,7 +704,7 @@ export function createTornadoView(canvas) {
       time.value = seconds;
       u.uBottom.value = metres * (1 - reach);
       u.uOnGround.value = onGround;
-      u.uSpin.value = motion.spin;
+      u.uSpin.value = tuning.tornado3d.spin[/** @type {keyof typeof motions} */ (name)];
       u.uRagged.value = motion.ragged;
       u.uWhirls.value = motion.whirls;
       u.uFoot.value = onGround > 0 ? u.uRadius.value[profilePoints - 1] : 0;
