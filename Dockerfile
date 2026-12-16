@@ -6,17 +6,26 @@
 # To update: README.md, "Updating nginx".
 FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 
-# The image's own site, plus one header. The proxy in front does the HTTPS and
-# the gzip. The browser asks again on every load and gets a 304 when nothing
-# has changed, so a refresh after a deploy shows it. Without the header, a
-# browser guesses how long to keep each file from its age, and can go on using
-# an old one for hours.
-COPY <<EOF /etc/nginx/conf.d/default.conf
+# The image's own site, plus headers. The proxy in front does the HTTPS and
+# the gzip.
+# - Cache-Control: the browser asks again on every load and gets a 304 when
+#   nothing has changed, so a refresh after a deploy shows it. Without it, a
+#   browser guesses how long to keep each file from its age, and can go on
+#   using an old one for hours.
+# - The rest let the pages run the game's own scripts and nothing else, and
+#   stop other sites framing them. The game is the same site as the apps
+#   people sign in to, so a script that got in here could reach them. Styles
+#   may be inline for the <style> in design.html; images may be data: for the
+#   pages' empty icon.
+COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 80;
     root /usr/share/nginx/html;
     server_tokens off;
     add_header Cache-Control no-cache;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy strict-origin-when-cross-origin always;
 }
 EOF
 
