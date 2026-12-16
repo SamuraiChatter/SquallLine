@@ -307,6 +307,25 @@ function town(random, setting, at) {
 }
 
 /**
+ * A village: a farmstead and a few houses along a paved road, under trees.
+ * @param {() => number} random
+ * @param {Setting} setting
+ * @param {Spot} at
+ */
+function village(random, setting, at) {
+  farmstead(random, setting, { x: at.x - 260, z: at.z - 60 });
+  setting.roads.push({ from: { x: at.x - 700, z: at.z + 40 }, to: { x: at.x + 700, z: at.z + 40 }, wide: 9, colour: colours.asphalt });
+  const houses = 5 + Math.floor(random() * 6);
+  let x = at.x - 80;
+  for (let i = 0; i < houses; i++, x += 30 + random() * 15) {
+    const side = random() < 0.5 ? -1 : 1;
+    const z = at.z + 40 + side * 26;
+    setting.blocks.push({ x, z, wide: 10 + random() * 6, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof) });
+    if (random() < 0.7) setting.trees.push(...grove(random, { x: x + 8, z: z + side * 16 }, 6, 1, 15));
+  }
+}
+
+/**
  * A made-up city skyline: towers rising toward the middle, ringed by lower
  * buildings.
  * @param {() => number} random
@@ -591,6 +610,76 @@ export function allRound(name, seed) {
     round.roads.push(...more.roads.slice(grid).map((road) => ({ ...road, from: turn(road.from), to: turn(road.to) })));
   }
   return round;
+}
+
+// How far out from its middle each kind of place on the map reaches, in
+// metres: the country inside that is cleared for it.
+const placeReach = { city: 3200, town: 950, village: 450 };
+
+/**
+ * The scenery round the car: the country all round, and the map's places
+ * in sight, each on its own bearing and distance from the car and laid out
+ * from its own seed. Straight ahead is north.
+ * @param {{ name: string, seed: number }} country
+ * @param {{ kind: 'city' | 'town' | 'village', degrees: number, miles: number, seed: number }[]} places
+ * @returns {Setting}
+ */
+export function sceneryFrom(country, places) {
+  const scenery = allRound(/** @type {keyof typeof settingNames} */ (country.name), country.seed);
+  // The section roads come first, and the place's own streets join them.
+  // The roads after them are the country's own, such as a highway or a farm
+  // lane.
+  const grid = sectionRoads(sectionMiles).length;
+  /** @type {Road[]} */
+  const streets = [];
+  for (const place of places) {
+    const at = toward(place.degrees, place.miles * mile);
+    const random = seeded(place.seed * 7919 + Object.keys(placeReach).indexOf(place.kind) * 104729);
+    const own = empty();
+    if (place.kind === 'city') city(random, own, at);
+    else if (place.kind === 'town') town(random, own, at);
+    else village(random, own, at);
+    // The country gives way where the place stands, and the place keeps out
+    // of the camera's lap.
+    // Long things, such as a highway's banks and lanes, give way wherever
+    // any part of them reaches in.
+    const reach = placeReach[place.kind];
+    /** @param {Spot} spot @param {number} [size] */
+    const outside = (spot, size = 0) => Math.hypot(spot.x - at.x, spot.z - at.z) - size / 2 > reach;
+    /** @param {Spot} spot */
+    const ok = (spot) => clear(spot, Infinity);
+    for (const kind of /** @type {const} */ (['trees', 'drums', 'turbines', 'pumpjacks', 'billboards'])) {
+      /** @type {Spot[]} */ (scenery[kind]) = /** @type {Spot[]} */ (scenery[kind]).filter((spot) => outside(spot)).concat(/** @type {Spot[]} */ (own[kind]).filter(ok));
+    }
+    scenery.blocks = scenery.blocks.filter((block) => outside(block, Math.hypot(block.wide, block.deep))).concat(own.blocks.filter(ok));
+    scenery.roads = scenery.roads.filter((road, i) => i < grid || outside(nearestOnRoad(road, at)));
+    streets.push(...own.roads);
+    // A power line breaks off where it would run through the place.
+    scenery.lines = scenery.lines.flatMap((line) => {
+      /** @type {Spot[][]} */
+      const runs = [[]];
+      for (const pole of line.poles) {
+        if (outside(pole)) runs[runs.length - 1].push(pole);
+        else if (runs[runs.length - 1].length > 0) runs.push([]);
+      }
+      return runs.filter((poles) => poles.length > 1).map((poles) => ({ ...line, poles }));
+    });
+  }
+  scenery.roads.push(...streets);
+  return scenery;
+}
+
+/**
+ * The point on a road nearest a spot.
+ * @param {Road} road
+ * @param {Spot} spot
+ * @returns {Spot}
+ */
+function nearestOnRoad(road, spot) {
+  const dx = road.to.x - road.from.x;
+  const dz = road.to.z - road.from.z;
+  const t = Math.max(0, Math.min(1, ((spot.x - road.from.x) * dx + (spot.z - road.from.z) * dz) / (dx * dx + dz * dz || 1)));
+  return { x: road.from.x + t * dx, z: road.from.z + t * dz };
 }
 
 /**

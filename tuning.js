@@ -147,6 +147,23 @@ export const tuning = {
     lightningEverySeconds: 6,
   },
 
+  // What the filming view shows round the car, picked from the map.
+  scenery: {
+    // How many miles off each kind of place on the map can be seen. A city's
+    // towers show from further than a town's water tower, and a village's
+    // farm and houses only from close by.
+    sightMiles: { city: 14, town: 5, village: 2.5 },
+    // Within this many miles of a freeway interchange, the country round the
+    // car is the highway.
+    highwayMiles: 1,
+    // Elsewhere, the country looks the same across each square of the map
+    // this many miles wide, and is one of these, picked more often the
+    // bigger its number: open fields, a tree line along a creek, a farmstead,
+    // oil pumpjacks, a wind farm or a power line corridor.
+    countrySquareMiles: 3,
+    countryMix: { fields: 4, trees: 2, farmstead: 3, pumpjacks: 1.5, windfarm: 1, powerlines: 1.5 },
+  },
+
   danger: {
     // How many miles out from the tornado the danger ring reaches. Inside it
     // the wind damages the car. Armour will shrink this later.
