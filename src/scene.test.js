@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbzAt, faintestDbz, hailDbz } from './radar.js';
 import { funnelOf, hailCore, inHailCore } from './rules.js';
-import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, rainAmount, rainSlant, skyDarkness, tallAtOneMile, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
+import { cameraLens, cloudBase, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, lensDegrees, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
 
 /**
  * A tree's lean at every tenth of a second for a minute.
@@ -263,4 +263,52 @@ test('a funnel comes down to the ground smoothly over the end of forming', () =>
     assert.ok(now >= last && now - last < 0.2, `forming ${forming.toFixed(2)}: ${last} to ${now}`);
     last = now;
   }
+});
+
+test('nearer than where it fills the sky, a tornado is drawn no bigger', () => {
+  const filled = shownMiles(0.1);
+  // At that distance it reaches from the horizon up to just under the cloud
+  // base.
+  const tall = (horizonDown * tallAtOneMile) / filled;
+  assert.ok(Math.abs(tall - (horizonDown - cloudBase * 0.85)) < 1e-9);
+  assert.equal(shownMiles(0.5), filled);
+  // Further off, it is drawn where it is.
+  assert.equal(shownMiles(5), 5);
+  assert.equal(shownMiles(filled + 1), filled + 1);
+});
+
+test('a 3D camera sees something where the filming view draws it', () => {
+  assert.equal(lensDegrees(0, 70), 0);
+  // The edges of the view are the same in both.
+  assert.ok(Math.abs(lensDegrees(35, 70) - 35) < 1e-9);
+  assert.ok(Math.abs(lensDegrees(-35, 70) + 35) < 1e-9);
+  // In between, the lens has to look further out, as it squeezes the
+  // middle of the picture.
+  assert.ok(lensDegrees(8, 70) > 8 && lensDegrees(8, 70) < 10);
+  assert.equal(lensDegrees(-8, 70), -lensDegrees(8, 70));
+  // Further round, it keeps going the same way, and never round behind.
+  assert.ok(lensDegrees(60, 70) > lensDegrees(35, 70) && lensDegrees(60, 70) < 90);
+  // Where the 3D camera puts it across the picture matches the filming
+  // view's even spread.
+  const half = Math.tan((35 * Math.PI) / 180);
+  for (const off of [-30, -8, 3, 16, 34]) {
+    const across = 0.5 + (0.5 * Math.tan((lensDegrees(off, 70) * Math.PI) / 180)) / half;
+    assert.ok(Math.abs(across - (0.5 + off / 70)) < 1e-9);
+  }
+});
+
+test('a forming 3D funnel reaches as far down as the flat one, and is on the ground with the tornado', () => {
+  const hook = 0.85;
+  assert.deepEqual(tornadoLife({ tornado: 0, tornadoHook: 0.5 }, hook), { forming: 0, dying: 0 });
+  for (const tornadoHook of [0.9, 0.95, 0.99]) {
+    const { forming } = tornadoLife({ tornado: 0, tornadoHook }, hook);
+    assert.ok(Math.abs(forming * 0.85 - funnelReach({ tornado: 0, tornadoHook }, hook)) < 1e-9);
+    assert.ok(touchdown(forming) < 1, 'it touches down before the tornado');
+  }
+  assert.deepEqual(tornadoLife({ tornado: 1, tornadoHook: 1 }, hook), { forming: 1, dying: 0 });
+});
+
+test('a 3D tornado dies as the tornado shrinks', () => {
+  assert.equal(tornadoLife({ tornado: 0.25, tornadoHook: 1 }, 0.85).dying, 0.75);
+  assert.ok(tornadoLife({ tornado: 0.01, tornadoHook: 1 }, 0.85).dying > 0.95);
 });
