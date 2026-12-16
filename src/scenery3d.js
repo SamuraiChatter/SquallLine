@@ -553,6 +553,7 @@ export function buildSetting(setting) {
         if (object.geometry && !Object.values(shapes).includes(object.geometry)) object.geometry.dispose();
         if (object.material) {
           object.material.map?.dispose();
+          object.material.userData.depthMaterial?.dispose();
           object.material.dispose();
         }
       });

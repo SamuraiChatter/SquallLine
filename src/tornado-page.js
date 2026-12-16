@@ -82,6 +82,8 @@ function showSettings() {
   }
   for (const element of form.elements) {
     const input = /** @type {HTMLInputElement} */ (element);
+    // A button has no setting to keep.
+    if (!input.name) continue;
     address.searchParams.set(input.name, input.type === 'checkbox' ? (input.checked ? '1' : '0') : input.value);
   }
   // A page in a sandboxed frame may not be allowed to change its address.
