@@ -44,9 +44,21 @@ export function skyDarkness(offDegrees) {
  * @returns {number} The lean in radians. More than zero leans to the right.
  */
 export function treeLean(mph, toward, seconds, tree) {
+  const { lean, sway, speed } = treeWind(mph);
+  return toward * lean + Math.sin(seconds * speed + tree * 1.7) * sway;
+}
+
+/**
+ * How the wind moves trees, for anything that sways them itself, such as the
+ * 3D trees, which lean each toward the tornado.
+ * @param {number} mph The wind at the car, as the roof gauge reads it.
+ * @returns {{ lean: number, sway: number, speed: number }} How far a tree
+ *   leans toward the tornado and sways each way about that, in radians, and
+ *   how fast it sways, in radians of its swing a second.
+ */
+export function treeWind(mph) {
   const blow = Math.min(Math.max(mph, 0) / fullLeanMph, 1);
-  const sway = Math.sin(seconds * (calmSwaySpeed + blow * (fullSwaySpeed - calmSwaySpeed)) + tree * 1.7);
-  return toward * blow * fullLean + sway * (calmSway + blow * (fullSway - calmSway));
+  return { lean: blow * fullLean, sway: calmSway + blow * (fullSway - calmSway), speed: calmSwaySpeed + blow * (fullSwaySpeed - calmSwaySpeed) };
 }
 
 // The tornado's shape, weakest first: a rope for EF0 and EF1, a cone for EF2
