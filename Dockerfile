@@ -17,11 +17,14 @@ FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e72
 #   people sign in to, so a script that got in here could reach them. Styles
 #   may be inline for the <style> in design.html; images may be data: for the
 #   pages' empty icon.
+# - absolute_redirect off: nginx sees plain HTTP from the proxy, so a redirect
+#   it writes out in full (/src to /src/) would send the browser to http://.
 COPY <<'EOF' /etc/nginx/conf.d/default.conf
 server {
     listen 80;
     root /usr/share/nginx/html;
     server_tokens off;
+    absolute_redirect off;
     add_header Cache-Control no-cache;
     add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options nosniff always;
