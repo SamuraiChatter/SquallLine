@@ -2,6 +2,12 @@
 
 ## Cost to date at API prices
 
-About **$169** as of 9 Oct 2026.
+About **$191** as of 16 Dec 2026.
 
-This project is built with Claude Code on a subscription. The figure is what the same usage would have cost at Anthropic's API list prices. It is an estimate, priced from the token counts in the Claude Code session transcripts on one machine, and covers 4 Oct to 9 Oct 2026. Cloud sessions and work on other machines are not counted.
+| Model | Responses | Input (M) | Output (M) | Cache writes (M) | Cache reads (M) | Cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| claude-opus-5-5 | 1623 | 0.00 | 2.00 | 9.58 | 404.79 | $189.87 |
+| claude-sonnet-5-5 | 53 | 0.00 | 0.00 | 0.28 | 4.98 | $1.21 |
+| **Total** | 1676 | 0.00 | 2.00 | 9.87 | 409.78 | $191.09 |
+
+This project is built with Claude Code on a subscription. The figures are what the same usage would have cost at Anthropic's API list prices. They are an estimate, priced from the token counts in the Claude Code session transcripts on one machine, and cover 4 Oct 2026 to 16 Dec 2026. Cloud sessions and work on other machines are not counted.
