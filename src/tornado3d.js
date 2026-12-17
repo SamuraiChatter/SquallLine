@@ -27,6 +27,10 @@ import { cameraLens, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, torn
  * @property {number} groundTint From 0, grey, to 1, the red of a plowed
  *   field it is pulling up.
  * @property {keyof typeof lightings} lighting
+ * @property {number} [wind] The wind at the car, in miles an hour: it
+ *   ripples the wheat. None if left out.
+ * @property {number} [groundSeed] Which fields go where. Each seed lays
+ *   them out differently.
  */
 
 /** @typedef {ReturnType<typeof createTornadoView>} TornadoView */
@@ -430,13 +434,22 @@ const baseFragment = /* glsl */ `
 const groundFragment = /* glsl */ `
   ${shared}
   uniform vec3 uCenter, uSunDir, uSunColor, uAmbientBottom;
+  uniform float uGroundSeed, uRipple, uRippleBeat, uTime;
   varying vec3 vWorld;
   float scatter(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   void main() {
-    vec2 field = floor((vWorld.xz + vec2(137.0, 251.0)) / 402.0);
+    vec2 field = floor((vWorld.xz + vec2(137.0, 251.0)) / 402.0) + vec2(mod(uGroundSeed, 97.0), mod(floor(uGroundSeed / 97.0), 89.0)) * 13.0;
     float kind = scatter(field);
     vec3 colour = kind < 0.5 ? mix(vec3(0.2, 0.3, 0.11), vec3(0.42, 0.39, 0.18), scatter(field + 7.0))
       : kind < 0.75 ? vec3(0.4, 0.19, 0.1) : vec3(0.19, 0.28, 0.12);
+    // Gusts ripple across the wheat toward the tornado, faster and stronger
+    // as the wind rises.
+    if (kind < 0.5 && uRipple > 0.0) {
+      vec2 toward = normalize(uCenter.xz - vWorld.xz + vec2(0.001));
+      float wave = dot(vWorld.xz, toward) / 9.0 - uRippleBeat;
+      float gust = noise(vec3(vWorld.x / 260.0 - toward.x * uTime * 0.05, 0.7, vWorld.z / 260.0 - toward.y * uTime * 0.05));
+      colour *= 1.0 + uRipple * 0.22 * sin(wave) * smoothstep(0.35, 0.7, gust) * clamp(1.0 - 2.0 * fwidth(wave), 0.0, 1.0);
+    }
     // Rows and furrows, faded out where they are too fine to see.
     float along = (scatter(field + 3.0) < 0.5 ? vWorld.x : vWorld.z) * 0.9;
     colour *= 1.0 + 0.12 * sin(along) * clamp(1.0 - 2.0 * fwidth(along), 0.0, 1.0);
@@ -507,7 +520,7 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   const ambientTop = new THREE.Color();
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(stormMetres * 4, stormMetres * 4),
-    shader(groundFragment, { uCenter: { value: center }, uSunDir: { value: sunDir }, uSunColor: { value: sunColor }, uAmbientBottom: { value: ambientBottom } }),
+    shader(groundFragment, { uCenter: { value: center }, uSunDir: { value: sunDir }, uSunColor: { value: sunColor }, uAmbientBottom: { value: ambientBottom }, uGroundSeed: { value: 0 }, uRipple: { value: 0 }, uRippleBeat: { value: 0 }, uTime: { value: 0 } }),
   );
   ground.rotation.x = -Math.PI / 2;
 
@@ -581,6 +594,9 @@ export function createTornadoView(canvas, { alone = false } = {}) {
   if (!alone) scene.add(sky, ground, base);
 
   let quality = qualities.high;
+  // The clock at the last frame drawn.
+  /** @type {number | null} */
+  let lastSeconds = null;
   /** @type {any} */
   let orbit = null;
   // Whether the flying camera still has to be pointed at the tornado.
@@ -702,6 +718,15 @@ export function createTornadoView(canvas, { alone = false } = {}) {
         widest = Math.max(widest, u.uRadius.value[point] + Math.hypot(x, z) * metres);
       }
       time.value = seconds;
+      const groundUniforms = ground.material.uniforms;
+      groundUniforms.uTime.value = seconds;
+      groundUniforms.uGroundSeed.value = look.groundSeed ?? 0;
+      groundUniforms.uRipple.value = Math.min(1, (look.wind ?? 0) / 100);
+      // The ripples run faster in a stronger wind. Their place is added up
+      // a frame at a time, so a change in the wind never jumps them.
+      const dt = lastSeconds === null ? 0 : Math.max(0, Math.min(seconds - lastSeconds, 0.25));
+      lastSeconds = seconds;
+      groundUniforms.uRippleBeat.value += dt * (1.5 + 5 * groundUniforms.uRipple.value);
       u.uBottom.value = metres * (1 - reach);
       u.uOnGround.value = onGround;
       u.uSpin.value = tuning.tornado3d.spin[/** @type {keyof typeof motions} */ (name)];
@@ -742,13 +767,31 @@ export function createTornadoView(canvas, { alone = false } = {}) {
       const screen = renderer.getDrawingBufferSize(u.uScreen.value);
       if (solid.width !== screen.x || solid.height !== screen.y) solid.setSize(screen.x, screen.y);
       camera.getWorldDirection(u.uForward.value);
-      volume.visible = sky.visible = base.visible = false;
-      scene.overrideMaterial = depthOnly;
+      // Anything see-through, such as blowing dust, is left out. Scenery
+      // that bends in the shader, such as trees, brings a depth material
+      // that bends it the same way.
+      /** @type {[any, any][]} */
+      const swapped = [];
+      /** @type {any[]} */
+      const hidden = [volume, sky, base];
+      scene.traverse((/** @type {any} */ object) => {
+        const material = object.material;
+        if (!material || hidden.includes(object)) return;
+        if (material.transparent && !material.depthWrite) hidden.push(object);
+        else {
+          swapped.push([object, material]);
+          object.material = material.userData?.depthMaterial ?? depthOnly;
+        }
+      });
+      const shown = hidden.map((object) => object.visible);
+      for (const object of hidden) object.visible = false;
       renderer.setRenderTarget(solid);
       renderer.render(scene, camera);
       renderer.setRenderTarget(null);
-      scene.overrideMaterial = null;
-      volume.visible = sky.visible = base.visible = true;
+      for (const [object, material] of swapped) object.material = material;
+      hidden.forEach((object, i) => {
+        object.visible = shown[i];
+      });
       renderer.render(scene, camera);
     },
   };
