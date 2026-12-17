@@ -14,7 +14,7 @@ import { beginChase, buy, canAnchor, dayTuning, toggleAnchor, freePlay, headHome
 import { beep, beginSound, isMuted, setSound, thud, toggleMute } from './sound.js';
 import { designKey, readStorm } from './storms.js';
 import { chaseButtons, fontAtLeast, input, mustTurn, pictureSpot, smallestWords, targetAt, targets } from './taps.js';
-import { drawWindshield } from './windshield.js';
+import { drawWindshield, notFilming } from './windshield.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('canvas'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -368,6 +368,7 @@ function frame(now) {
   // The briefing sits over the whole territory, with the storm coming in.
   if (state.filming) drawWindshield(ctx, state, game);
   else {
+    notFilming();
     // The next junction ahead, while there is a chase to drive. A car with
     // off-road tires does not keep to the roads, so it has none.
     const ahead = state.briefing || state.dayOver || game.offRoad ? null : junctionAhead(map.roads, state.road, steering);

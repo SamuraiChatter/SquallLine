@@ -176,10 +176,53 @@ export function hailAmount(point, storm, day) {
 
 // How far down the windshield the horizon is, as a share of its height.
 export const horizonDown = 0.62;
+// How far down the windshield the storm's cloud base hangs, as a share of
+// its height.
+export const cloudBase = 0.2;
 // How tall a tornado a mile off stands, as a share of how far down the
 // windshield the horizon is. Twice as near looks twice as tall.
 export const tallAtOneMile = 1.6;
 const metresPerMile = 1609.344;
+
+/**
+ * How far off a tornado is drawn. Twice as near looks twice as tall, until
+ * it fills the sky from the cloud base down; nearer than that it grows no
+ * more, so it is drawn as if it were that far off.
+ * @param {number} miles How far the tornado really is from the car.
+ */
+export function shownMiles(miles) {
+  return Math.max(miles, (tallAtOneMile * horizonDown) / (horizonDown - cloudBase * 0.85));
+}
+
+/**
+ * Which way a 3D camera has to see something for it to land where the
+ * filming view draws it. The filming view spreads the compass evenly across
+ * the windshield; a lens squeezes the middle and stretches the edges.
+ * @param {number} offDegrees How far right of the middle of the view it is,
+ *   round the compass.
+ * @param {number} viewDegrees How much of the world fits across the view.
+ * @returns {number} How far right of straight ahead the 3D camera has to
+ *   see it, in degrees.
+ */
+export function lensDegrees(offDegrees, viewDegrees) {
+  const edge = Math.tan((viewDegrees * Math.PI) / 360);
+  return (Math.atan(((2 * offDegrees) / viewDegrees) * edge) * 180) / Math.PI;
+}
+
+/**
+ * How far along its life a storm's tornado is, as the 3D tornado shows it.
+ * A forming funnel reaches as far down as the flat one does, and touches
+ * down as the hook finishes growing. A dying one thins as the tornado
+ * shrinks.
+ * @param {Pick<import('./rules.js').Storm, 'tornado' | 'tornadoHook'>} storm
+ * @param {number} funnelCloudHook
+ * @returns {{ forming: number, dying: number }} Forming from 0, no funnel,
+ *   to 1, on the ground; dying from 0, full size, to 1, about to be gone.
+ */
+export function tornadoLife(storm, funnelCloudHook) {
+  if (storm.tornado > 0) return { forming: 1, dying: 1 - Math.min(storm.tornado, 1) };
+  return { forming: funnelReach(storm, funnelCloudHook) / aloftReach, dying: 0 };
+}
 
 /**
  * The lens for a 3D camera that sees what the filming view sees: so many

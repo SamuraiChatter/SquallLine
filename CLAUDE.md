@@ -78,9 +78,14 @@ creative lead.
   a shader looks through. Its shape and movement come from sums in
   `src/scene.js`, which are tested there; the 3D camera matches the filming
   view's, so a tornado stands as tall as the flat one does at any distance.
+  The filming view draws it alone, with no sky or ground, and lays it
+  between its flat sky and its trees. Its numbers are under `tornado3d` in
+  `tuning.js`. Where WebGL is missing, or the filming view runs too slowly
+  even at the coarsest quality, the flat tornado in `src/windshield.js` draws
+  instead.
 - `vendor/three/` holds three.js 0.187.0, unchanged, with its MIT licence, and
   its orbit controls. A page that uses it names it in an import map, as
-  `tornado.html` does. `jsconfig.json` leaves it out of type checking.
+  `index.html` and `tornado.html` do. `jsconfig.json` leaves it out of type checking.
 - `storms/` holds the storm files saved from the design mode. Each day in
   `tuning.js` has a `stormFile` that names the one it uses.
 - The picture is always 1920 by 1080 and shrinks to fit the window. On a
