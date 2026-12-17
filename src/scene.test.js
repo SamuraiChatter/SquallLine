@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dbzAt, faintestDbz, hailDbz } from './radar.js';
 import { funnelOf, hailCore, inHailCore } from './rules.js';
-import { funnelHalfWidth, funnelReach, hailAmount, rainAmount, rainSlant, skyDarkness, tornadoShape, treeLean } from './scene.js';
+import { cameraLens, cameraTurn, cloudBase, lightning, debrisChunk, funnelHalfWidth, funnelPath, funnelReach, hailAmount, horizonDown, lensDegrees, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoMetres, tornadoShape, touchdown, treeLean } from './scene.js';
 
 /**
  * A tree's lean at every tenth of a second for a minute.
@@ -193,4 +193,156 @@ test('hail thins out the same way across the core as along it', () => {
   const miles = (1.1 * day.hail.coreMilesWide) / Math.SQRT2;
   const across = hailAmount({ x: core.x - miles, y: core.y + miles }, storm, day);
   assert.ok(Math.abs(across - hailOut(1.1)) < 1e-9);
+});
+
+test('a 3D camera puts the horizon where the filming view has it, and sees as wide', () => {
+  const { fullHeight, fovY } = cameraLens(70, 1920, 1080);
+  // The camera looks level, so the horizon is halfway down the taller
+  // picture: 0.62 of the way down the part shown.
+  assert.ok(Math.abs(fullHeight / 2 - horizonDown * 1080) < 1e-9);
+  const across = 2 * Math.atan(Math.tan((fovY * Math.PI) / 360) * (1920 / fullHeight));
+  assert.ok(Math.abs((across * 180) / Math.PI - 70) < 1e-9);
+});
+
+test('a 3D tornado stands as tall as the filming view draws one, at any distance', () => {
+  const { fullHeight, fovY } = cameraLens(70, 1920, 1080);
+  const focal = fullHeight / 2 / Math.tan((fovY * Math.PI) / 360);
+  const metres = tornadoMetres(70, 1920, 1080);
+  for (const miles of [1, 2, 5, 9]) {
+    const pixels = (focal * metres) / (miles * 1609.344);
+    assert.ok(Math.abs(pixels - (horizonDown * 1080 * tallAtOneMile) / miles) < 1e-6);
+  }
+  // About as high as a real storm's cloud base.
+  assert.ok(metres > 900 && metres < 1600, `${metres}`);
+});
+
+test('a funnel hangs straight down from its cloud and wanders below it', () => {
+  for (const name of ['rope', 'cone', 'wedge']) {
+    assert.deepEqual(funnelPath(name, 0, 12.5), { x: 0, z: 0 });
+  }
+});
+
+test('a rope snakes about more than a cone, and a cone more than a wedge', () => {
+  /** @param {string} name */
+  const widest = (name) => Math.max(...Array.from({ length: 300 }, (_, i) => Math.hypot(funnelPath(name, 1, i / 5).x, funnelPath(name, 1, i / 5).z)));
+  assert.ok(widest('rope') > widest('cone') * 2);
+  assert.ok(widest('cone') > widest('wedge'));
+});
+
+test('a dying tornado tilts, its foot trailing away from under its cloud', () => {
+  /** @param {number} dying */
+  const meanX = (dying) => middle(Array.from({ length: 300 }, (_, i) => funnelPath('rope', 1, i / 5, dying).x));
+  assert.ok(Math.abs(meanX(0)) < 0.02);
+  assert.ok(meanX(1) > 0.2);
+});
+
+test('debris circles the foot of the tornado, lifted and flung out, never underground', () => {
+  const foot = 100;
+  const chunks = Array.from({ length: 50 }, (_, chunk) => Array.from({ length: 200 }, (_, i) => debrisChunk(chunk, i / 4, foot))).flat();
+  assert.ok(chunks.every(({ y }) => y >= 0));
+  assert.ok(chunks.every(({ x, z }) => Math.hypot(x, z) <= foot * 3));
+  assert.ok(Math.max(...chunks.map(({ y }) => y)) > foot * 0.5, 'nothing is lifted');
+  assert.ok(Math.min(...chunks.map(({ x, z }) => Math.hypot(x, z))) < foot, 'nothing is near the foot');
+});
+
+test('each bit of debris keeps moving, and they do not move together', () => {
+  const a = debrisChunk(3, 10, 100);
+  assert.notDeepEqual(debrisChunk(3, 10.5, 100), a);
+  assert.notDeepEqual(debrisChunk(4, 10, 100), a);
+  assert.deepEqual(debrisChunk(3, 10, 100), a);
+});
+
+test('a funnel comes down to the ground smoothly over the end of forming', () => {
+  assert.equal(touchdown(0), 0);
+  assert.equal(touchdown(0.7), 0);
+  assert.equal(touchdown(1), 1);
+  let last = 0;
+  for (let forming = 0.8; forming <= 1.0001; forming += 0.02) {
+    const now = touchdown(forming);
+    // No step bigger than a fifth of the way between slider notches.
+    assert.ok(now >= last && now - last < 0.2, `forming ${forming.toFixed(2)}: ${last} to ${now}`);
+    last = now;
+  }
+});
+
+test('nearer than where it fills the sky, a tornado is drawn no bigger', () => {
+  const filled = shownMiles(0.1);
+  // At that distance it reaches from the horizon up to just under the cloud
+  // base.
+  const tall = (horizonDown * tallAtOneMile) / filled;
+  assert.ok(Math.abs(tall - (horizonDown - cloudBase * 0.85)) < 1e-9);
+  assert.equal(shownMiles(0.5), filled);
+  // Further off, it is drawn where it is.
+  assert.equal(shownMiles(5), 5);
+  assert.equal(shownMiles(filled + 1), filled + 1);
+});
+
+test('a 3D camera sees something where the filming view draws it', () => {
+  assert.equal(lensDegrees(0, 70), 0);
+  // The edges of the view are the same in both.
+  assert.ok(Math.abs(lensDegrees(35, 70) - 35) < 1e-9);
+  assert.ok(Math.abs(lensDegrees(-35, 70) + 35) < 1e-9);
+  // In between, the lens has to look further out, as it squeezes the
+  // middle of the picture.
+  assert.ok(lensDegrees(8, 70) > 8 && lensDegrees(8, 70) < 10);
+  assert.equal(lensDegrees(-8, 70), -lensDegrees(8, 70));
+  // Further round, it keeps going the same way, and never round behind.
+  assert.ok(lensDegrees(60, 70) > lensDegrees(35, 70) && lensDegrees(60, 70) < 90);
+  // Where the 3D camera puts it across the picture matches the filming
+  // view's even spread.
+  const half = Math.tan((35 * Math.PI) / 180);
+  for (const off of [-30, -8, 3, 16, 34]) {
+    const across = 0.5 + (0.5 * Math.tan((lensDegrees(off, 70) * Math.PI) / 180)) / half;
+    assert.ok(Math.abs(across - (0.5 + off / 70)) < 1e-9);
+  }
+});
+
+test('a forming 3D funnel reaches as far down as the flat one, and is on the ground with the tornado', () => {
+  const hook = 0.85;
+  assert.deepEqual(tornadoLife({ tornado: 0, tornadoHook: 0.5 }, hook), { forming: 0, dying: 0 });
+  for (const tornadoHook of [0.9, 0.95, 0.99]) {
+    const { forming } = tornadoLife({ tornado: 0, tornadoHook }, hook);
+    assert.ok(Math.abs(forming * 0.85 - funnelReach({ tornado: 0, tornadoHook }, hook)) < 1e-9);
+    assert.ok(touchdown(forming) < 1, 'it touches down before the tornado');
+  }
+  assert.deepEqual(tornadoLife({ tornado: 1, tornadoHook: 1 }, hook), { forming: 1, dying: 0 });
+});
+
+test('a 3D tornado dies as the tornado shrinks', () => {
+  assert.equal(tornadoLife({ tornado: 0.25, tornadoHook: 1 }, 0.85).dying, 0.75);
+  assert.ok(tornadoLife({ tornado: 0.01, tornadoHook: 1 }, 0.85).dying > 0.95);
+});
+
+test('the 3D camera turns by the lens while the tornado is in view, and by the compass beyond', () => {
+  assert.equal(cameraTurn(0, 70), -0);
+  assert.equal(cameraTurn(20, 70), -lensDegrees(20, 70));
+  assert.ok(Math.abs(cameraTurn(35, 70) + 35) < 1e-9, 'they meet at the edge of the view');
+  assert.equal(cameraTurn(36, 70), -36);
+  assert.equal(cameraTurn(-120, 70), 120);
+  assert.equal(cameraTurn(180, 70), -180, 'it can turn right round');
+});
+
+test('lightning strikes now and then, flickers and fades, and keeps away from the car', () => {
+  let strikes = new Set();
+  let lit = 0;
+  for (let t = 0; t < 600; t += 0.01) {
+    const bolt = lightning(t, 6);
+    if (!bolt) continue;
+    lit++;
+    strikes.add(bolt.strike);
+    assert.ok(bolt.flash >= 0 && bolt.flash <= 1);
+    assert.ok(bolt.metres >= 2500 && bolt.metres <= 9500);
+    assert.ok(Math.abs(bolt.degrees) <= 75);
+  }
+  // About once in six seconds, with a few slots skipped.
+  assert.ok(strikes.size > 60 && strikes.size < 100, `${strikes.size} strikes`);
+  // Lit only a small part of the time.
+  assert.ok(lit / 60000 < 0.15);
+  // The same moment always gives the same strike.
+  const first = [...strikes][0];
+  const at = Array.from({ length: 60000 }, (_, i) => i / 100).find((t) => lightning(t, 6)?.strike === first) ?? 0;
+  assert.deepEqual(lightning(at, 6), lightning(at, 6));
+  // A strike fades out after its brightest moment.
+  assert.equal(lightning(at, 6)?.flash, 1);
+  assert.ok((lightning(at + 0.5, 6)?.flash ?? 0) < 0.5);
 });

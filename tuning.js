@@ -119,6 +119,34 @@ export const tuning = {
     mapMiles: [0.4, 0.5, 0.65, 0.8, 1, 1.2],
   },
 
+  // The 3D filming view: the tornado, its storm and the scenery round it.
+  // Where a browser cannot draw it, or draws it too slowly, the flat view
+  // shows instead.
+  tornado3d: {
+    // How fast each shape of tornado turns, in radians a second: 6.3 is a
+    // whole turn each second. A rope whips round; a wedge churns slowly.
+    spin: { rope: 1.5, cone: 0.8, wedge: 0.45 },
+    // How much rain wraps round each shape, from 0, none, to 1, hidden in
+    // rain.
+    rainWrap: { rope: 0, cone: 0, wedge: 0 },
+    // How much of the red dirt it pulls up shows in its debris cloud, from 0,
+    // grey dust, to 1, all red.
+    groundTint: 0.6,
+    // The light: 'front' (a pale funnel against a dark sky), 'back' (a dark
+    // funnel against a bright horizon) or 'dim' (no sun under the storm).
+    lighting: 'front',
+    // How finely it is drawn on a computer and on a phone, finest first:
+    // 'high', 'medium' or 'phone'.
+    desktopQuality: 'high',
+    phoneQuality: 'phone',
+    // If the filming view runs at fewer frames a second than this, the
+    // tornado is drawn less finely, and if it is already as coarse as it
+    // gets, the flat tornado takes over for the rest of the visit.
+    lowestFramesPerSecond: 24,
+    // About how many seconds go by between lightning strikes while filming.
+    lightningEverySeconds: 6,
+  },
+
   danger: {
     // How many miles out from the tornado the danger ring reaches. Inside it
     // the wind damages the car. Armour will shrink this later.

@@ -44,9 +44,21 @@ export function skyDarkness(offDegrees) {
  * @returns {number} The lean in radians. More than zero leans to the right.
  */
 export function treeLean(mph, toward, seconds, tree) {
+  const { lean, sway, speed } = treeWind(mph);
+  return toward * lean + Math.sin(seconds * speed + tree * 1.7) * sway;
+}
+
+/**
+ * How the wind moves trees, for anything that sways them itself, such as the
+ * 3D trees, which lean each toward the tornado.
+ * @param {number} mph The wind at the car, as the roof gauge reads it.
+ * @returns {{ lean: number, sway: number, speed: number }} How far a tree
+ *   leans toward the tornado and sways each way about that, in radians, and
+ *   how fast it sways, in radians of its swing a second.
+ */
+export function treeWind(mph) {
   const blow = Math.min(Math.max(mph, 0) / fullLeanMph, 1);
-  const sway = Math.sin(seconds * (calmSwaySpeed + blow * (fullSwaySpeed - calmSwaySpeed)) + tree * 1.7);
-  return toward * blow * fullLean + sway * (calmSway + blow * (fullSway - calmSway));
+  return { lean: blow * fullLean, sway: calmSway + blow * (fullSway - calmSway), speed: calmSwaySpeed + blow * (fullSwaySpeed - calmSwaySpeed) };
 }
 
 // The tornado's shape, weakest first: a rope for EF0 and EF1, a cone for EF2
@@ -106,6 +118,20 @@ export function funnelHalfWidth(strength, down, tornado) {
   return (top + (foot - top) * down ** 0.6) * thin;
 }
 
+// Over the last part of forming, from this far on, a funnel's tip comes down
+// the rest of the way to the ground and widens into the tornado.
+const touchdownFrom = 0.8;
+
+/**
+ * How far a forming funnel has come down to the ground: 0 while it hangs in
+ * the air, 1 once it is a tornado on the ground, easing in between.
+ * @param {number} forming From 0, nothing yet, to 1, on the ground.
+ */
+export function touchdown(forming) {
+  const t = Math.max(0, Math.min(1, (forming - touchdownFrom) / (1 - touchdownFrom)));
+  return t * t * (3 - 2 * t);
+}
+
 // How hard it has to rain, in dBZ, for the rain to be a blinding sheet: where
 // the radar's red sets in. The lightest rain the radar shows falls as this
 // much of that.
@@ -158,4 +184,195 @@ export function hailAmount(point, storm, day) {
   if (out >= hailStartsAt) return 0;
   if (out >= 1) return (hailAtEdge * (hailStartsAt - out)) / (hailStartsAt - 1);
   return hailAtEdge + (1 - hailAtEdge) * Math.min(1, (1 - out) / (1 - barrageAt));
+}
+
+// How far down the windshield the horizon is, as a share of its height.
+export const horizonDown = 0.62;
+// How far down the windshield the storm's cloud base hangs, as a share of
+// its height.
+export const cloudBase = 0.2;
+// How tall a tornado a mile off stands, as a share of how far down the
+// windshield the horizon is. Twice as near looks twice as tall.
+export const tallAtOneMile = 1.6;
+const metresPerMile = 1609.344;
+
+/**
+ * How far off a tornado is drawn. Twice as near looks twice as tall, until
+ * it fills the sky from the cloud base down; nearer than that it grows no
+ * more, so it is drawn as if it were that far off.
+ * @param {number} miles How far the tornado really is from the car.
+ */
+export function shownMiles(miles) {
+  return Math.max(miles, (tallAtOneMile * horizonDown) / (horizonDown - cloudBase * 0.85));
+}
+
+/**
+ * Which way a 3D camera has to see something for it to land where the
+ * filming view draws it. The filming view spreads the compass evenly across
+ * the windshield; a lens squeezes the middle and stretches the edges.
+ * @param {number} offDegrees How far right of the middle of the view it is,
+ *   round the compass.
+ * @param {number} viewDegrees How much of the world fits across the view.
+ * @returns {number} How far right of straight ahead the 3D camera has to
+ *   see it, in degrees.
+ */
+export function lensDegrees(offDegrees, viewDegrees) {
+  const edge = Math.tan((viewDegrees * Math.PI) / 360);
+  return (Math.atan(((2 * offDegrees) / viewDegrees) * edge) * 180) / Math.PI;
+}
+
+/**
+ * Which way the 3D camera points, round from the tornado, for a camera that
+ * points so far from it. While the tornado is in view the camera turns by
+ * `lensDegrees`, so the tornado lands where the filming view puts it; once
+ * it is out of view, by the compass, so the camera can turn right round.
+ * The two meet at the edge of the view.
+ * @param {number} offDegrees How far right of the middle of the view the
+ *   tornado is, round the compass.
+ * @param {number} viewDegrees How much of the world fits across the view.
+ * @returns {number} How far right of the tornado the 3D camera points.
+ */
+export function cameraTurn(offDegrees, viewDegrees) {
+  return -(Math.abs(offDegrees) <= viewDegrees / 2 ? lensDegrees(offDegrees, viewDegrees) : offDegrees);
+}
+
+/**
+ * A steady number from 0 to 1 for a whole number and a use.
+ * @param {number} n
+ * @param {number} use
+ */
+const strikeScatter = (n, use) => {
+  const x = Math.sin(n * 12.9898 + use * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * Lightning: a strike now and then, about once in so many seconds, each
+ * one a bright flash that flickers as it strikes again down the same path
+ * and fades. It strikes somewhere round the storm, not at the car.
+ * @param {number} seconds The clock.
+ * @param {number} everySeconds About how long between strikes.
+ * @returns {{ flash: number, degrees: number, metres: number, strike: number } | null}
+ *   How bright the flash is, from 0 to 1, how far right of the tornado the
+ *   strike is and how far from the car, and which strike it is, so each
+ *   one keeps its own path. Null between strikes.
+ */
+export function lightning(seconds, everySeconds) {
+  const slot = Math.floor(seconds / everySeconds);
+  // A strike from the slot before may still be fading.
+  for (const strike of [slot, slot - 1]) {
+    // Most slots have a strike, at some moment in their first part.
+    if (strikeScatter(strike, 1) < 0.2) continue;
+    const since = seconds - (strike + strikeScatter(strike, 2) * 0.6) * everySeconds;
+    if (since < 0 || since > strikeSeconds) continue;
+    // Three strokes down the same path, each fainter, then the glow fades.
+    const flash = since < 0.07 ? 1 : since < 0.13 ? 0.25 : since < 0.2 ? 0.75 : since < 0.26 ? 0.2 : 0.5 * (1 - (since - 0.26) / (strikeSeconds - 0.26));
+    return { flash, degrees: (strikeScatter(strike, 3) - 0.5) * 150, metres: 2500 + strikeScatter(strike, 4) * 7000, strike };
+  }
+  return null;
+}
+// How long one strike lights the sky, in seconds.
+const strikeSeconds = 0.7;
+
+/**
+ * How far along its life a storm's tornado is, as the 3D tornado shows it.
+ * A forming funnel reaches as far down as the flat one does, and touches
+ * down as the hook finishes growing. A dying one thins as the tornado
+ * shrinks.
+ * @param {Pick<import('./rules.js').Storm, 'tornado' | 'tornadoHook'>} storm
+ * @param {number} funnelCloudHook
+ * @returns {{ forming: number, dying: number }} Forming from 0, no funnel,
+ *   to 1, on the ground; dying from 0, full size, to 1, about to be gone.
+ */
+export function tornadoLife(storm, funnelCloudHook) {
+  if (storm.tornado > 0) return { forming: 1, dying: 1 - Math.min(storm.tornado, 1) };
+  return { forming: funnelReach(storm, funnelCloudHook) / aloftReach, dying: 0 };
+}
+
+/**
+ * The lens for a 3D camera that sees what the filming view sees: so many
+ * degrees across, with the horizon as far down the picture. A camera that
+ * looks level puts the horizon halfway down its picture, so this camera's
+ * picture is the top part of a taller one.
+ * @param {number} viewDegrees How much of the world fits across, in degrees.
+ * @param {number} width The picture's width, in pixels.
+ * @param {number} height The picture's height, in pixels.
+ * @returns {{ fullHeight: number, fovY: number }} How tall the taller
+ *   picture is, in pixels, and how many degrees it sees from top to bottom.
+ */
+export function cameraLens(viewDegrees, width, height) {
+  const fullHeight = 2 * horizonDown * height;
+  const across = Math.tan((viewDegrees * Math.PI) / 360);
+  return { fullHeight, fovY: (360 / Math.PI) * Math.atan((across * fullHeight) / width) };
+}
+
+/**
+ * How tall a tornado is in metres, from the ground to the cloud base, for a
+ * 3D camera with the lens above to see it as tall as the filming view draws
+ * it. It comes out near a real storm's cloud base.
+ * @param {number} viewDegrees
+ * @param {number} width
+ * @param {number} height
+ */
+export function tornadoMetres(viewDegrees, width, height) {
+  const { fullHeight, fovY } = cameraLens(viewDegrees, width, height);
+  const focal = fullHeight / 2 / Math.tan((fovY * Math.PI) / 360);
+  return (metresPerMile * tallAtOneMile * horizonDown * height) / focal;
+}
+
+// How far each kind of funnel's middle wanders from under its cloud, as a
+// share of how tall it is: a rope snakes about, a cone and a wedge hardly
+// bend. A dying tornado wanders this much more, and its foot trails behind
+// by this much.
+const wander = { rope: 0.12, cone: 0.025, wedge: 0.01 };
+const dyingWander = 0.1;
+const dyingTilt = 0.35;
+
+/**
+ * How far a funnel's middle is from under its cloud, at some way down it.
+ * @param {string} name The tornado's shape: rope, cone or wedge.
+ * @param {number} down How far down the funnel: 0 is at the cloud, 1 is its
+ *   bottom end.
+ * @param {number} seconds The clock.
+ * @param {number} [dying] From 0, a tornado at its full size, to 1, one
+ *   about to be gone.
+ * @returns {{ x: number, z: number }} Across and away, as shares of how
+ *   tall the tornado is.
+ */
+export function funnelPath(name, down, seconds, dying = 0) {
+  const swing = ((wander[/** @type {keyof typeof wander} */ (name)] ?? 0) + dyingWander * dying) * down ** 1.3;
+  const x = (swing * (Math.sin(down * 3.1 + seconds * 0.7) + 0.5 * Math.sin(down * 7.3 - seconds * 1.3 + 1.1))) / 1.5;
+  const z = (swing * (Math.sin(down * 2.6 + seconds * 0.5) + 0.5 * Math.sin(down * 6.1 + seconds * 1.1))) / 1.5;
+  return { x: x + dyingTilt * dying * down, z };
+}
+
+/**
+ * A number from 0 up to 1 that looks random but is always the same for the
+ * same n.
+ * @param {number} n
+ */
+const scatter = (n) => {
+  const big = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return big - Math.floor(big);
+};
+
+/**
+ * Where a bit of debris is: it circles the foot of the tornado, lifted and
+ * flung outward, then falls and is caught again. Each bit keeps its own
+ * track, worked out from its number and the clock.
+ * @param {number} chunk Which bit.
+ * @param {number} seconds The clock.
+ * @param {number} foot How wide the tornado is at the ground, from its
+ *   middle to its edge, in metres.
+ * @returns {{ x: number, y: number, z: number }} In metres from the foot of
+ *   the tornado: across, up and away.
+ */
+export function debrisChunk(chunk, seconds, foot) {
+  // One lift and fall takes ten to twenty seconds.
+  const lift = (seconds * (0.05 + 0.05 * scatter(chunk + 0.1)) + scatter(chunk + 0.2)) % 1;
+  const out = foot * (0.5 + 0.5 * scatter(chunk + 0.3) + 1.4 * lift);
+  const up = foot * (0.5 + 2.5 * scatter(chunk + 0.4)) * Math.sin(Math.PI * lift);
+  // Round at 40 to 70 metres a second.
+  const round = scatter(chunk + 0.5) * Math.PI * 2 + (seconds * (40 + 30 * scatter(chunk + 0.6))) / out;
+  return { x: Math.cos(round) * out, y: up, z: Math.sin(round) * out };
 }
