@@ -1,0 +1,37 @@
+# The game on the shared server, behind the infra repo's proxy at
+# https://squall.samuraichatter.com. The proxy must be running first: it creates
+# the proxy-squall network. Setting it up and updating it: README.md, "On the
+# server".
+services:
+  game:
+    build: .
+    restart: unless-stopped
+    # nginx's own user, with no capabilities. Docker lets any user listen on
+    # port 80 inside a container.
+    user: "101:101"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs: # nginx's scratch space and its pid file
+      - /var/cache/nginx:uid=101,gid=101
+      - /run:uid=101,gid=101
+    # No `ports:`: the proxy reaches it over its own network only
+    networks:
+      proxy:
+        aliases:
+          - squall
+    # Anyone can make it write a log line, so the log is capped at 30 MB.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  # Only the proxy and this container join it, so no other app can reach the
+  # game or take its name.
+  proxy:
+    name: proxy-squall
+    external: true
