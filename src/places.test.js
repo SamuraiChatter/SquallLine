@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { tuning } from '../tuning.js';
 import { milesFrom } from './map.js';
 import { countryAt, placesInSight, seedOf } from './places.js';
-import { sceneryFrom, settingNames } from './settings.js';
+import { sceneryFrom, settingNames, toward } from './settings.js';
 
 const data = JSON.parse(readFileSync(new URL('../data/map.json', import.meta.url), 'utf8'));
 const toMiles = milesFrom(data.bounds);
@@ -120,7 +120,7 @@ test('a place clears the country where it stands: no highway, lane or power line
       const town = { kind: /** @type {const} */ ('town'), degrees: 0, miles, seed: 9 };
       const middle = { x: 0, z: -miles * 1609.344 };
       const scenery = sceneryFrom({ name, seed: 5 }, [town]);
-      const near = (/** @type {{ x: number, z: number }} */ spot) => Math.hypot(spot.x - middle.x, spot.z - middle.z) <= 950;
+      const near = (/** @type {{ x: number, z: number }} */ spot) => Math.hypot(spot.x - middle.x, spot.z - middle.z) < 950 - 0.01;
       // Only the section roads and the town's own streets are left in it:
       // the section roads come first, the town's streets last.
       const grid = sceneryFrom({ name: 'fields', seed: 5 }, []).roads.length;
@@ -131,6 +131,82 @@ test('a place clears the country where it stands: no highway, lane or power line
       }
       for (const line of scenery.lines) for (const pole of line.poles) assert.ok(!near(pole), `${name}: a pole in the town`);
       for (const block of plain.blocks) if (scenery.blocks.includes(block)) assert.ok(!near(block));
+    }
+  }
+});
+
+/**
+ * The highway's bank: the long, low block the lanes run on.
+ * @param {import('./settings.js').Setting} scenery
+ */
+const banks = (scenery) => scenery.blocks.filter((block) => block.deep === 64 && block.tall === 1.4 && !block.lift);
+
+test('a town off to the side of the highway leaves the highway whole', () => {
+  const highway = { name: 'highway', seed: 5 };
+  const plain = sceneryFrom(highway, []);
+  // The highways round the car run north-south and east-west a few hundred
+  // metres off, so a town four miles to the north-east stands well clear of
+  // them all.
+  const scenery = sceneryFrom(highway, [{ kind: 'town', degrees: 45, miles: 4, seed: 9 }]);
+  assert.deepEqual(banks(scenery), banks(plain));
+  const lanes = (/** @type {import('./settings.js').Setting} */ s) => s.roads.filter((road) => road.lift === 1.4);
+  assert.deepEqual(lanes(scenery), lanes(plain));
+});
+
+test('a town on the highway cuts its bank and lanes only where it stands', () => {
+  const highway = { name: 'highway', seed: 5 };
+  const ahead = banks(sceneryFrom(highway, []))[0];
+  // A town on the highway ahead, a few miles east.
+  const middle = { x: 3 * 1609.344, z: ahead.z };
+  const town = { kind: /** @type {const} */ ('town'), degrees: (Math.atan2(middle.x, -middle.z) * 180) / Math.PI, miles: Math.hypot(middle.x, middle.z) / 1609.344, seed: 9 };
+  const scenery = sceneryFrom(highway, [town]);
+  const pieces = banks(scenery).filter((block) => Math.abs(block.z - ahead.z) < 1);
+  assert.equal(pieces.length, 2, 'the bank either side of the town');
+  for (const piece of pieces) {
+    const ends = [piece.x - piece.wide / 2, piece.x + piece.wide / 2];
+    for (const end of ends) assert.ok(Math.abs(end - middle.x) >= 950 - 1 || Math.abs(Math.abs(end) - ahead.wide / 2) < 1);
+  }
+  // Together they run the whole way, less the town's width.
+  const left = pieces.reduce((sum, piece) => sum + piece.wide, 0);
+  assert.ok(Math.abs(left - (ahead.wide - 2 * 950)) < 2);
+  // The lanes are cut the same way, and none runs through the town.
+  for (const road of scenery.roads.filter((r) => r.lift === 1.4)) {
+    for (let t = 0; t <= 1; t += 0.01) {
+      const x = road.from.x + (road.to.x - road.from.x) * t;
+      const z = road.from.z + (road.to.z - road.from.z) * t;
+      assert.ok(Math.hypot(x - middle.x, z - middle.z) >= 950 - 1);
+    }
+  }
+});
+
+test('a place\'s own streets and railroad end where its land does', () => {
+  for (const kind of /** @type {const} */ (['town', 'village'])) {
+    const reach = { town: 950, village: 450 }[kind];
+    const fields = { name: 'fields', seed: 1 };
+    const grid = sceneryFrom(fields, []).roads.length;
+    const scenery = sceneryFrom(fields, [{ kind, degrees: 0, miles: 2, seed: 9 }]);
+    const middle = { x: 0, z: -2 * 1609.344 };
+    for (const road of scenery.roads.slice(grid)) {
+      for (const end of [road.from, road.to]) assert.ok(Math.hypot(end.x - middle.x, end.z - middle.z) <= reach + 1, kind);
+    }
+  }
+});
+
+test('a later place cuts an earlier place\'s streets', () => {
+  const fields = { name: 'fields', seed: 1 };
+  const grid = sceneryFrom(fields, []).roads.length;
+  // A village just inside a town's railroad, which runs along its south edge.
+  const town = { kind: /** @type {const} */ ('town'), degrees: 0, miles: 2, seed: 9 };
+  const village = { kind: /** @type {const} */ ('village'), degrees: 10, miles: 1.7, seed: 3 };
+  const scenery = sceneryFrom(fields, [town, village]);
+  const middle = toward(village.degrees, village.miles * 1609.344);
+  const villageRoads = sceneryFrom(fields, [village]).roads.length - grid;
+  const others = scenery.roads.slice(grid, scenery.roads.length - villageRoads);
+  for (const road of others) {
+    for (let t = 0; t <= 1; t += 0.01) {
+      const x = road.from.x + (road.to.x - road.from.x) * t;
+      const z = road.from.z + (road.to.z - road.from.z) * t;
+      assert.ok(Math.hypot(x - middle.x, z - middle.z) >= 450 - 1);
     }
   }
 });

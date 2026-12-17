@@ -630,8 +630,6 @@ export function sceneryFrom(country, places) {
   // The roads after them are the country's own, such as a highway or a farm
   // lane.
   const grid = sectionRoads(sectionMiles).length;
-  /** @type {Road[]} */
-  const streets = [];
   for (const place of places) {
     const at = toward(place.degrees, place.miles * mile);
     const random = seeded(place.seed * 7919 + Object.keys(placeReach).indexOf(place.kind) * 104729);
@@ -641,19 +639,24 @@ export function sceneryFrom(country, places) {
     else village(random, own, at);
     // The country gives way where the place stands, and the place keeps out
     // of the camera's lap.
-    // Long things, such as a highway's banks and lanes, give way wherever
-    // any part of them reaches in.
+    // Long things, such as a highway's banks and lanes, are cut where they
+    // run through it, and the rest of them is kept.
     const reach = placeReach[place.kind];
-    /** @param {Spot} spot @param {number} [size] */
-    const outside = (spot, size = 0) => Math.hypot(spot.x - at.x, spot.z - at.z) - size / 2 > reach;
+    /** @param {Spot} spot */
+    const outside = (spot) => Math.hypot(spot.x - at.x, spot.z - at.z) > reach;
     /** @param {Spot} spot */
     const ok = (spot) => clear(spot, Infinity);
     for (const kind of /** @type {const} */ (['trees', 'drums', 'turbines', 'pumpjacks', 'billboards'])) {
       /** @type {Spot[]} */ (scenery[kind]) = /** @type {Spot[]} */ (scenery[kind]).filter((spot) => outside(spot)).concat(/** @type {Spot[]} */ (own[kind]).filter(ok));
     }
-    scenery.blocks = scenery.blocks.filter((block) => outside(block, Math.hypot(block.wide, block.deep))).concat(own.blocks.filter(ok));
-    scenery.roads = scenery.roads.filter((road, i) => i < grid || outside(nearestOnRoad(road, at)));
-    streets.push(...own.roads);
+    scenery.blocks = scenery.blocks.flatMap((block) => blockOutside(block, at, reach)).concat(own.blocks.filter(ok));
+    // The place's own streets and railroad end where its land does. They go
+    // after the country's roads, so a later place cuts them as it cuts those.
+    const streets = own.roads.flatMap((road) => {
+      const inside = roadCut(road, at, reach).inside;
+      return inside ? [inside] : [];
+    });
+    scenery.roads = scenery.roads.flatMap((road, i) => (i < grid ? [road] : roadCut(road, at, reach).outside)).concat(streets);
     // A power line breaks off where it would run through the place.
     scenery.lines = scenery.lines.flatMap((line) => {
       /** @type {Spot[][]} */
@@ -665,21 +668,99 @@ export function sceneryFrom(country, places) {
       return runs.filter((poles) => poles.length > 1).map((poles) => ({ ...line, poles }));
     });
   }
-  scenery.roads.push(...streets);
   return scenery;
 }
 
+// Pieces shorter than this many metres, left over from cutting something
+// long round a place, are dropped.
+const shortest = 1;
+
 /**
- * The point on a road nearest a spot.
+ * Cuts a road where it runs within so many metres of a spot.
  * @param {Road} road
- * @param {Spot} spot
- * @returns {Spot}
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {{ inside: Road | null, outside: Road[] }} The piece within
+ *   reach, if any, and the pieces beyond it.
  */
-function nearestOnRoad(road, spot) {
-  const dx = road.to.x - road.from.x;
-  const dz = road.to.z - road.from.z;
-  const t = Math.max(0, Math.min(1, ((spot.x - road.from.x) * dx + (spot.z - road.from.z) * dz) / (dx * dx + dz * dz || 1)));
-  return { x: road.from.x + t * dx, z: road.from.z + t * dz };
+function roadCut(road, at, reach) {
+  const span = cutAlong(road.from, road.to, at, reach);
+  if (!span) return { inside: null, outside: [road] };
+  /** @param {number} t */
+  const point = (t) => ({ x: road.from.x + (road.to.x - road.from.x) * t, z: road.from.z + (road.to.z - road.from.z) * t });
+  const long = Math.hypot(road.to.x - road.from.x, road.to.z - road.from.z);
+  /** @type {[number, number][]} */
+  const pieces = [[0, span[0]], [span[1], 1]];
+  return {
+    inside: { ...road, from: point(span[0]), to: point(span[1]) },
+    outside: pieces.filter(([a, b]) => (b - a) * long >= shortest).map(([a, b]) => ({ ...road, from: point(a), to: point(b) })),
+  };
+}
+
+/**
+ * Where a straight line from one spot to another runs within so many
+ * metres of a third, as shares of the way along.
+ * @param {Spot} from
+ * @param {Spot} to
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {[number, number] | null} Null when it never comes that near.
+ */
+function cutAlong(from, to, at, reach) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const fx = from.x - at.x;
+  const fz = from.z - at.z;
+  const a = dx * dx + dz * dz;
+  const b = 2 * (fx * dx + fz * dz);
+  const c = fx * fx + fz * fz - reach * reach;
+  if (a === 0) return c < 0 ? [0, 1] : null;
+  const room = b * b - 4 * a * c;
+  if (room <= 0) return null;
+  const t0 = Math.max(0, (-b - Math.sqrt(room)) / (2 * a));
+  const t1 = Math.min(1, (-b + Math.sqrt(room)) / (2 * a));
+  return t0 < t1 ? [t0, t1] : null;
+}
+
+// Blocks longer than this many metres, such as a highway's bank and
+// guardrails, are cut round a place rather than dropped whole.
+const longBlock = 100;
+
+/**
+ * What is left of a block once a place clears the land within so many metres
+ * of its middle: the whole block if none of it reaches in, nothing if a short
+ * block does, and the pieces either side of the place if a long one does.
+ * @param {Block} block
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {Block[]}
+ */
+function blockOutside(block, at, reach) {
+  // The place's middle, measured along and across the block as it is turned.
+  const dx = at.x - block.x;
+  const dz = at.z - block.z;
+  const c = Math.cos(block.turn);
+  const s = Math.sin(block.turn);
+  const local = { x: dx * c - dz * s, z: dx * s + dz * c };
+  const beyond = Math.hypot(Math.max(Math.abs(local.x) - block.wide / 2, 0), Math.max(Math.abs(local.z) - block.deep / 2, 0));
+  if (beyond > reach) return [block];
+  const alongX = block.wide >= block.deep;
+  const long = alongX ? block.wide : block.deep;
+  if (long <= longBlock) return [];
+  // Cut along its length, over the stretch that comes within reach.
+  const along = alongX ? local.x : local.z;
+  const across = Math.max(Math.abs(alongX ? local.z : local.x) - (alongX ? block.deep : block.wide) / 2, 0);
+  const half = Math.sqrt(reach * reach - across * across);
+  /** @type {[number, number][]} */
+  const pieces = [[-long / 2, along - half], [along + half, long / 2]];
+  return pieces
+    .filter(([a, b]) => b - a >= shortest)
+    .map(([a, b]) => {
+      const middle = (a + b) / 2;
+      // Back from along the block to the ground's own directions.
+      const offset = alongX ? { x: middle * c, z: -middle * s } : { x: middle * s, z: middle * c };
+      return { ...block, x: block.x + offset.x, z: block.z + offset.z, ...(alongX ? { wide: b - a } : { deep: b - a }) };
+    });
 }
 
 /**

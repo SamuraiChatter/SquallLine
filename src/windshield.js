@@ -151,6 +151,7 @@ function countFrame(now) {
  * @param {View3d} view
  * @param {{ x: number, y: number }} car
  * @param {SceneryMap} map
+ * @returns {boolean} Whether it was built again.
  */
 function pickScenery(view, car, map) {
   const { sightMiles, highwayMiles, countrySquareMiles, countryMix } = tuning.scenery;
@@ -158,7 +159,7 @@ function pickScenery(view, car, map) {
   const places = placesInSight(car, map.places, sightMiles);
   // Moving a few yards changes nothing worth building again for.
   const key = JSON.stringify([country, places.map((place) => [place.name, place.degrees.toFixed(1), place.miles.toFixed(2)])]);
-  if (key === view.sceneryKey) return;
+  if (key === view.sceneryKey) return false;
   // The new scenery is built before the old is let go, so a failure leaves
   // the old one whole.
   const setting = sceneryFrom(country, places);
@@ -169,6 +170,7 @@ function pickScenery(view, car, map) {
   view.view.scenery.add(built.group);
   view.sceneryKey = key;
   view.groundSeed = setting.groundSeed;
+  return true;
 }
 
 /**
@@ -195,7 +197,9 @@ function drawView3d(ctx, state, day, seconds, map) {
   const mph = storm.tornado > 0 ? windMph(milesToFunnel(state), storm.strength, day) : 0;
   const strike = lightning(seconds, tuning.tornado3d.lightningEverySeconds);
   try {
-    if (map) pickScenery(view3d, state.car, map);
+    // Building new scenery makes one frame slow. It is not counted against
+    // the frame rate: counting starts again after it, as after a break.
+    if (map && pickScenery(view3d, state.car, map)) frameCount.at = -1;
     view3d.scenery.group.rotation.y = turn;
     view3d.scenery.update({ mph, seconds, tornado: toward(bearing, miles * 1609.344) });
     view3d.weather.update({
