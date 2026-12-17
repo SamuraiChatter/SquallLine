@@ -15,8 +15,11 @@ FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e72
 # - The rest let the pages run the game's own scripts and nothing else, and
 #   stop other sites framing them. The game is the same site as the apps
 #   people sign in to, so a script that got in here could reach them. Styles
-#   may be inline for the <style> in design.html; images may be data: for the
-#   pages' empty icon.
+#   may be inline for the <style>s in design.html and tornado.html; images
+#   may be data: for the pages' empty icon. The only scripts written inside
+#   a page are the import maps in index.html and tornado.html, let in by
+#   their hashes: src/csp.test.js fails when a hash is out of date, and
+#   gives the new one.
 # - absolute_redirect off: nginx sees plain HTTP from the proxy, so a redirect
 #   it writes out in full (/src to /src/) would send the browser to http://.
 # - The content folders hold pictures, sounds and data, never scripts or
@@ -29,7 +32,7 @@ server {
     server_tokens off;
     absolute_redirect off;
     add_header Cache-Control no-cache;
-    add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-IbJifQYMnPrJwLCTDDcm75Cwxprwr4zChG1k9VBHtkU=' 'sha256-o1Mu6qRrfmUvviNgZ6oFQTzGxuk/mS3A8jLGazHao1Q='; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 

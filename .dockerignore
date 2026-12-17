@@ -4,6 +4,7 @@
 *
 !index.html
 !design.html
+!tornado.html
 !style.css
 !tuning.js
 !src
@@ -11,6 +12,7 @@
 !art
 !sounds
 !storms
+!vendor
 
 # Within those: the tests, the READMEs and anything hidden
 **/*.test.js

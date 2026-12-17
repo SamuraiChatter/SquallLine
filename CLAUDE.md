@@ -121,6 +121,9 @@ creative lead.
 - `.dockerignore` lists the files and folders the server hands out, and
   nothing else gets into the image. A new file or folder at the top level
   that the game loads needs a line there, or the server answers 404 for it.
+- The server's Content-Security-Policy, in the `Dockerfile`, names the hash
+  of each script written inside a page, such as an import map. Change one
+  and `src/csp.test.js` fails with the new hash to put there.
 
 ## Public repo
 
