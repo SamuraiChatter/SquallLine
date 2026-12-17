@@ -19,7 +19,7 @@
       label { display: block; margin: 0 0 10px; }
       label span { float: right; color: #9be28c; }
       input[type="range"], select { width: 100%; }
-      .reroll { font: inherit; margin: 0 0 10px; padding: 4px 10px; }
+      .reroll, .restart { font: inherit; margin: 0 0 10px; padding: 4px 10px; }
       .bare .fps, .bare .toggle, .bare form { display: none; }
     </style>
     <script type="module" src="src/tornado-page.js"></script>
@@ -31,7 +31,7 @@
     <button type="button" class="toggle">Controls</button>
     <form>
       <label>Strength <span data-show="strength"></span><input type="range" name="strength" min="0" max="5" step="1" value="3"></label>
-      <label>Miles away <span data-show="miles"></span><input type="range" name="miles" min="0.3" max="10" step="0.1" value="3"></label>
+      <label>Miles away <span data-show="miles"></span><input type="range" name="miles" min="0.1" max="10" step="0.01" value="3"></label>
       <label>Camera, degrees right <span data-show="cameraDegrees"></span><input type="range" name="cameraDegrees" min="-60" max="60" step="1" value="0"></label>
       <label>Forming <span data-show="forming"></span><input type="range" name="forming" min="0" max="1" step="0.01" value="1"></label>
       <label>Dying <span data-show="dying"></span><input type="range" name="dying" min="0" max="1" step="0.01" value="0"></label>
@@ -60,6 +60,9 @@
         </select>
       </label>
       <label><input type="checkbox" name="orbit"> Fly round the tornado (drag to turn, pinch or scroll to zoom)</label>
+      <label><input type="checkbox" name="pass"> Drive the tornado across, picking things up (under a mile away, it crosses the scenery)</label>
+      <button type="button" class="restart">Start the pass again</button>
+      <label><input type="checkbox" name="past"> Debris flying past the camera</label>
     </form>
   </body>
 </html>
