@@ -33,7 +33,7 @@ server {
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
-    location ~* ^/(art|data|sounds|storms)/.*\.(m?js|html?|xhtml|xml)$ {
+    location ~* ^/(art|data|sounds|storms)/.*\.(m?js|s?html?|xhtml|xml)$ {
         return 404;
     }
 }
