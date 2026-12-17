@@ -1,0 +1,20 @@
+# Only the game goes into the image, so the server hands out nothing else from
+# its checkout. A new file or folder the game loads needs a line here, or the
+# server answers 404 for it.
+*
+!index.html
+!design.html
+!tornado.html
+!style.css
+!tuning.js
+!src
+!data
+!art
+!sounds
+!storms
+!vendor
+
+# Within those: the tests, the READMEs and anything hidden
+**/*.test.js
+**/README.md
+**/.*
