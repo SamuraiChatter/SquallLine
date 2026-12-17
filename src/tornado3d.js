@@ -18,6 +18,8 @@ import { cameraLens, debrisChunk, skyDarkness, funnelHalfWidth, funnelPath, funn
  * @typedef {object} TornadoLook
  * @property {number} strength From 0 for EF0 to 5 for EF5.
  * @property {number} miles How far the tornado is from the car.
+ * @property {number} [across] How far right of straight ahead it is, in
+ *   metres, for a tornado crossing the view. Left out, none.
  * @property {number} cameraDegrees How far right of the tornado the camera
  *   points.
  * @property {number} forming From 0, no funnel yet, to 1, on the ground.
@@ -764,7 +766,7 @@ export function createTornadoView(canvas) {
 
       // The camera stands by the car, the tornado straight ahead of it,
       // looking so far to the right of it.
-      center.set(0, 0, -look.miles * 1609.344);
+      center.set(look.across ?? 0, 0, -look.miles * 1609.344);
       if (!orbit) {
         camera.position.set(0, eyeMetres, 0);
         camera.rotation.set(0, (-look.cameraDegrees * Math.PI) / 180, 0);

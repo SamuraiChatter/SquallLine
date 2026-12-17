@@ -254,6 +254,8 @@ export function buildSetting(setting) {
   const wind = { uLean: { value: 0 }, uSway: { value: 0 }, uBeat: { value: 0 }, uTornado: { value: new THREE.Vector2() } };
   const round = setting.trees.filter((t) => !t.cedar);
   const cedars = setting.trees.filter((t) => t.cedar);
+  // Which copy each tree is, among the round trees or the cedars.
+  const treeCopy = setting.trees.map((t) => (t.cedar ? cedars : round).indexOf(t));
   const crowns = many(shapes.crown, bending(plain(), wind), round.length);
   const trunks = many(shapes.trunk, bending(plain(0x4a3b2c), wind), round.length);
   round.forEach((t, i) => {
@@ -290,6 +292,7 @@ export function buildSetting(setting) {
   const drums = many(shapes.drum, plain(), setting.drums.length);
   const domed = setting.drums.filter((d) => d.cap === 'dome');
   const coned = setting.drums.filter((d) => d.cap === 'cone');
+  const roofCopy = setting.blocks.map((b) => roofed.indexOf(b));
   const domes = many(shapes.dome, plain(), domed.length);
   const peaks = many(shapes.cone, plain(), coned.length);
   setting.drums.forEach((d, i) => {
@@ -334,6 +337,9 @@ export function buildSetting(setting) {
 
   // Power lines: poles, crossarms and the wires slung between them.
   const allPoles = setting.lines.flatMap((line) => line.poles.map((spot, i) => ({ line, spot, i })));
+  // The poles a tornado has taken, whose wires come down with them.
+  /** @type {Set<any>} */
+  const takenPoles = new Set();
   const poleMesh = many(shapes.pole, plain(0x5a4632), allPoles.length * 2);
   const arms = many(shapes.box, plain(0x4d3c2b), allPoles.length);
   allPoles.forEach(({ line, spot, i }, n) => {
@@ -354,6 +360,8 @@ export function buildSetting(setting) {
   });
   group.add(poleMesh, arms);
   const sag = 8;
+  // The wind the wires were last hung in.
+  const lastWire = { mph: 0, beat: 0 };
   const spans = setting.lines.reduce((sum, line) => sum + (line.poles.length - 1) * line.wires, 0);
   const wirePoints = new Float32Array(spans * sag * 2 * 3);
   const wires = new THREE.BufferGeometry();
@@ -373,6 +381,14 @@ export function buildSetting(setting) {
       for (let i = 0; i + 1 < line.poles.length; i++) {
         const a = line.poles[i];
         const b = line.poles[i + 1];
+        if (takenPoles.has(a) || takenPoles.has(b)) {
+          // Down with its pole: nothing to draw.
+          const end = at + line.wires * sag * 6;
+          wirePoints.fill(0, at, end);
+          at = end;
+          spanNumber++;
+          continue;
+        }
         const long = Math.hypot(b.x - a.x, b.z - a.z) || 1;
         const across = { x: -(b.z - a.z) / long, z: (b.x - a.x) / long };
         const swing = wireSwing(mph, beat, spanNumber++);
@@ -455,8 +471,52 @@ export function buildSetting(setting) {
     }
   }
 
+  const nothing = new THREE.Matrix4().makeScale(0, 0, 0);
+  /**
+   * Takes copy `i` of a mesh out of the picture.
+   * @param {any} mesh
+   * @param {number} i
+   */
+  const take = (mesh, i) => {
+    if (i < 0) return;
+    mesh.setMatrixAt(i, nothing);
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
   return {
     group,
+
+    /**
+     * Takes something out of the scenery, such as a tree or a car the
+     * tornado has picked up, which is drawn elsewhere from then on. Wires
+     * come down with their pole.
+     * @param {{ list: 'trees' | 'blocks' | 'drums' | 'billboards' | 'poles', index: number, pole?: number }} what
+     */
+    hide({ list, index, pole = 0 }) {
+      if (list === 'trees') {
+        const cedar = setting.trees[index]?.cedar;
+        for (const mesh of cedar ? [cones, cedarTrunks] : [crowns, trunks]) take(mesh, treeCopy[index]);
+      } else if (list === 'blocks') {
+        take(blocks, index);
+        take(roofs, roofCopy[index]);
+      } else if (list === 'drums') {
+        const drum = setting.drums[index];
+        take(drums, index);
+        take(domes, domed.indexOf(drum));
+        take(peaks, coned.indexOf(drum));
+      } else if (list === 'billboards') {
+        take(panels, index * 2);
+        take(panels, index * 2 + 1);
+      } else {
+        const line = setting.lines[index];
+        const n = allPoles.findIndex((p) => p.line === line && p.i === pole);
+        take(poleMesh, n * 2);
+        take(poleMesh, n * 2 + 1);
+        take(arms, n);
+        takenPoles.add(line?.poles[pole]);
+        hangWires(lastWire.mph, lastWire.beat);
+      }
+    },
 
     /**
      * Moves everything for this moment's wind.
@@ -476,6 +536,8 @@ export function buildSetting(setting) {
       wind.uBeat.value = beats.tree;
       wind.uTornado.value.set(tornado.x, tornado.z);
 
+      lastWire.mph = mph;
+      lastWire.beat = beats.wire;
       if (setting.lines.length) hangWires(mph, beats.wire);
 
       if (turbines.length) {

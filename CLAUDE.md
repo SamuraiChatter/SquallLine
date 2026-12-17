@@ -74,10 +74,13 @@ creative lead.
 - `tornado.html` and `src/tornado-page.js` are the 3D tornado test page: the
   tornado in front of the nine 3D backgrounds, with controls for its
   strength, distance, forming, dying, rain-wrap, the light, the quality, the
-  background and its seed, and the wind.
+  background and its seed, and the wind. It can drive the tornado across the
+  background, picking things up and throwing them, and start the pass again,
+  and it can show debris flying past the camera.
   Nothing in the game links to it. Its settings are copied into the page's
   address, so a view can be shared as a link; `t=<seconds>` stops the clock
-  and `bare` hides the controls, for screenshots.
+  (driven across, at that many seconds into the pass) and `bare` hides the
+  controls, for screenshots.
 - `src/tornado3d.js` draws the 3D tornado, the storm round it and the ground
   with three.js. The funnel, wall cloud, debris cloud and rain are one volume
   a shader looks through. Its shape and movement come from sums in
@@ -103,6 +106,17 @@ creative lead.
   builds the 3D scenery from those layouts and
   moves it in the wind at the car; trees lean by `treeWind` in
   `src/scene.js`, the same sum the flat trees use.
+- `src/throwing.js` holds the sums behind what a tornado picks up and
+  throws: which things each strength lifts (in `tuning.js`), when the
+  tornado reaches each one, how cows walk away and cars stop before it
+  does, how trees lose their branches, snap or are pulled out, and where
+  each lifted thing rises, circles and lands. The same seed always gives
+  the same flight, and no more than so many things are in the air at once.
+  It also lays out the things the settings leave out, such as cows, bales,
+  fences and the sheets on a barn's roof. It never touches three.js or the
+  page, and has its own tests. `src/throwing3d.js` draws them; the scenery
+  hides what the tornado has taken from it. For now only the test page
+  uses them.
 - `src/places.js` holds the sums that pick the filming view's scenery from
   the map: which places are near enough to show (how far each kind can be
   seen is in `tuning.js`), which way and how far off each is, a seed from
