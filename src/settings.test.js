@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { treeLean, treeWind } from './scene.js';
-import { clear, dustBlown, layOut, nearest, seeded, settingNames, spanClear, turbineMotion, wireSpeed, wireSwing } from './settings.js';
+import { allRound, clear, dustBlown, layOut, nearest, seeded, settingNames, spanClear, turbineMotion, wireSpeed, wireSwing } from './settings.js';
 
 const names = /** @type {(keyof typeof settingNames)[]} */ (Object.keys(settingNames));
 const tornadoMetres = 3 * 1609.344;
@@ -140,4 +140,38 @@ test('trees lean further and sway harder and faster as the wind rises', () => {
 test('the flat trees and the 3D ones move by the same sums', () => {
   const { lean, sway, speed } = treeWind(90);
   assert.ok(Math.abs(treeLean(90, 1, 2, 3) - (lean + Math.sin(2 * speed + 3 * 1.7) * sway)) < 1e-12);
+});
+
+test('a setting all round has something in every direction, the same each time for a seed', () => {
+  for (const name of names) {
+    const round = allRound(name, 3);
+    assert.deepEqual(round, allRound(name, 3), name);
+    const quarters = [0, 0, 0, 0];
+    for (const t of [...round.trees, ...round.blocks, ...round.drums, ...round.turbines, ...round.pumpjacks]) {
+      const degrees = ((Math.atan2(t.x, -t.z) * 180) / Math.PI + 360 + 45) % 360;
+      quarters[Math.floor(degrees / 90)]++;
+      assert.ok(Math.hypot(t.x, t.z) >= nearest, name);
+    }
+    for (const count of quarters) assert.ok(count > 0, `${name}: ${quarters}`);
+  }
+});
+
+test('the section roads run all round the camera', () => {
+  const { roads } = layOut('fields', 1, tornadoMetres);
+  assert.ok(roads.some((r) => r.from.z > 1000 && r.to.z > 1000), 'a road across behind the camera');
+  assert.ok(roads.some((r) => Math.max(r.from.z, r.to.z) > 5000), 'roads run on behind the camera');
+});
+
+test('a setting all round keeps each quarter\'s own roads and power lines', () => {
+  const grid = layOut('fields', 1, Infinity).roads.length;
+  for (const name of /** @type {const} */ (['highway', 'town', 'farmstead', 'powerlines'])) {
+    const own = [0, 1009, 2018, 3027].map((more) => layOut(name, 3 + more, Infinity));
+    const round = allRound(name, 3);
+    assert.equal(round.roads.length, grid + own.reduce((sum, quarter) => sum + quarter.roads.length - grid, 0), name);
+    assert.equal(round.lines.length, own.reduce((sum, quarter) => sum + quarter.lines.length, 0), name);
+  }
+  // A power line running straight across the view is not lost for want of a
+  // tornado to keep clear of.
+  assert.equal(spanClear({ x: -500, z: -1200 }, { x: 500, z: -1200 }, Infinity), true);
+  assert.equal(layOut('powerlines', 1, Infinity).lines.length, 3);
 });

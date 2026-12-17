@@ -222,6 +222,59 @@ export function lensDegrees(offDegrees, viewDegrees) {
 }
 
 /**
+ * Which way the 3D camera points, round from the tornado, for a camera that
+ * points so far from it. While the tornado is in view the camera turns by
+ * `lensDegrees`, so the tornado lands where the filming view puts it; once
+ * it is out of view, by the compass, so the camera can turn right round.
+ * The two meet at the edge of the view.
+ * @param {number} offDegrees How far right of the middle of the view the
+ *   tornado is, round the compass.
+ * @param {number} viewDegrees How much of the world fits across the view.
+ * @returns {number} How far right of the tornado the 3D camera points.
+ */
+export function cameraTurn(offDegrees, viewDegrees) {
+  return -(Math.abs(offDegrees) <= viewDegrees / 2 ? lensDegrees(offDegrees, viewDegrees) : offDegrees);
+}
+
+/**
+ * A steady number from 0 to 1 for a whole number and a use.
+ * @param {number} n
+ * @param {number} use
+ */
+const strikeScatter = (n, use) => {
+  const x = Math.sin(n * 12.9898 + use * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * Lightning: a strike now and then, about once in so many seconds, each
+ * one a bright flash that flickers as it strikes again down the same path
+ * and fades. It strikes somewhere round the storm, not at the car.
+ * @param {number} seconds The clock.
+ * @param {number} everySeconds About how long between strikes.
+ * @returns {{ flash: number, degrees: number, metres: number, strike: number } | null}
+ *   How bright the flash is, from 0 to 1, how far right of the tornado the
+ *   strike is and how far from the car, and which strike it is, so each
+ *   one keeps its own path. Null between strikes.
+ */
+export function lightning(seconds, everySeconds) {
+  const slot = Math.floor(seconds / everySeconds);
+  // A strike from the slot before may still be fading.
+  for (const strike of [slot, slot - 1]) {
+    // Most slots have a strike, at some moment in their first part.
+    if (strikeScatter(strike, 1) < 0.2) continue;
+    const since = seconds - (strike + strikeScatter(strike, 2) * 0.6) * everySeconds;
+    if (since < 0 || since > strikeSeconds) continue;
+    // Three strokes down the same path, each fainter, then the glow fades.
+    const flash = since < 0.07 ? 1 : since < 0.13 ? 0.25 : since < 0.2 ? 0.75 : since < 0.26 ? 0.2 : 0.5 * (1 - (since - 0.26) / (strikeSeconds - 0.26));
+    return { flash, degrees: (strikeScatter(strike, 3) - 0.5) * 150, metres: 2500 + strikeScatter(strike, 4) * 7000, strike };
+  }
+  return null;
+}
+// How long one strike lights the sky, in seconds.
+const strikeSeconds = 0.7;
+
+/**
  * How far along its life a storm's tornado is, as the 3D tornado shows it.
  * A forming funnel reaches as far down as the flat one does, and touches
  * down as the hook finishes growing. A dying one thins as the tornado

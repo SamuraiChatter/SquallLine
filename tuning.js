@@ -119,8 +119,9 @@ export const tuning = {
     mapMiles: [0.4, 0.5, 0.65, 0.8, 1, 1.2],
   },
 
-  // The 3D tornado in the filming view. Where a browser cannot draw it, or
-  // draws it too slowly, the flat tornado shows instead.
+  // The 3D filming view: the tornado, its storm and the scenery round it.
+  // Where a browser cannot draw it, or draws it too slowly, the flat view
+  // shows instead.
   tornado3d: {
     // How fast each shape of tornado turns, in radians a second: 6.3 is a
     // whole turn each second. A rope whips round; a wedge churns slowly.
@@ -142,6 +143,8 @@ export const tuning = {
     // tornado is drawn less finely, and if it is already as coarse as it
     // gets, the flat tornado takes over for the rest of the visit.
     lowestFramesPerSecond: 24,
+    // About how many seconds go by between lightning strikes while filming.
+    lightningEverySeconds: 6,
   },
 
   danger: {

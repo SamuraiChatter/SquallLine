@@ -79,17 +79,24 @@ creative lead.
   a shader looks through. Its shape and movement come from sums in
   `src/scene.js`, which are tested there; the 3D camera matches the filming
   view's, so a tornado stands as tall as the flat one does at any distance.
-  The filming view draws it alone, with no sky or ground, and lays it
-  between its flat sky and its trees. Its numbers are under `tornado3d` in
-  `tuning.js`. Where WebGL is missing, or the filming view runs too slowly
-  even at the coarsest quality, the flat tornado in `src/windshield.js` draws
-  instead.
+  The filming view is this 3D scene: the tornado under a sky and cloud base
+  that darken toward it, lightning, the scenery from `src/scenery3d.js`
+  turned to keep to the compass, and the weather from `src/weather3d.js`
+  (rain, hail, debris, and the funnel's wall for a direct hit). How much
+  rain and hail fall, and when lightning strikes, come from sums in
+  `src/scene.js`. The money, viewfinder box, dash radar and messages are
+  painted over it. Its numbers are under `tornado3d` in `tuning.js`. Where
+  WebGL is missing, or the filming view runs too slowly even at the
+  coarsest quality, the flat view in `src/windshield.js` draws instead.
 - `src/settings.js` holds the sums behind the nine 3D backgrounds (fields,
   tree line, farmstead, town, city, highway, pumpjacks, wind farm, power
   lines): where everything in each stands, built from a seed so the same
   seed always gives the same layout, and how the wind turns turbines, swings
   wires and lifts dust. It never touches three.js or the page, and has its
-  own tests. `src/scenery3d.js` builds the 3D scenery from those layouts and
+  own tests. `allRound` lays a setting all round the compass, for the
+  filming view, where the camera can turn any way; until the scenery is
+  picked from the map, the filming view shows the fields. `src/scenery3d.js`
+  builds the 3D scenery from those layouts and
   moves it in the wind at the car; trees lean by `treeWind` in
   `src/scene.js`, the same sum the flat trees use.
 - `vendor/three/` holds three.js 0.187.0, unchanged, with its MIT licence, and
