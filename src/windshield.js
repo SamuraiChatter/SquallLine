@@ -13,24 +13,32 @@ import { drawDashRadar } from './draw.js';
 import { dbzAt } from './radar.js';
 import { anchorWait, cameraOffFunnel, inDebrisZone, insideTornado, milesToFunnel, payPerSecond, tornadoInFrame, windMph } from './rules.js';
 import { cameraTurn, cloudBase, funnelHalfWidth, funnelReach, hailAmount, horizonDown, lightning, rainAmount, rainSlant, shownMiles, skyDarkness, tallAtOneMile, tornadoLife, tornadoShape, treeLean } from './scene.js';
-import { allRound, toward } from './settings.js';
+import { countryAt, placesInSight } from './places.js';
+import { allRound, sceneryFrom, toward } from './settings.js';
 import { input } from './taps.js';
 
 // The qualities the 3D view can be drawn at, finest first.
 const qualities = /** @type {const} */ (['high', 'medium', 'phone']);
-// The scenery round the car, until it is picked from the map: open fields
-// with rows of trees, the same every time.
+// The scenery round the car before the map is known: open fields with rows
+// of trees, the same every time.
 const fields = allRound('fields', 1);
 
 /**
- * The 3D view, once three.js has loaded, if this browser can draw it.
- * @type {{
+ * The 3D view, once three.js has loaded.
+ * @typedef {{
  *   view: import('./tornado3d.js').TornadoView,
  *   canvas: HTMLCanvasElement,
  *   quality: number,
  *   scenery: { group: any, update: (weather: import('./scenery3d.js').Weather) => void, dispose: () => void },
  *   weather: { update: (now: import('./weather3d.js').WeatherNow) => void, dispose: () => void },
- * } | null}
+ *   build: typeof import('./scenery3d.js').buildSetting,
+ *   sceneryKey: string,
+ *   groundSeed: number,
+ * }} View3d
+ */
+/**
+ * The 3D view, if this browser can draw it.
+ * @type {View3d | null}
  */
 let view3d = null;
 
@@ -66,10 +74,9 @@ Promise.all([import('./tornado3d.js'), import('./scenery3d.js'), import('./weath
     const { desktopQuality, phoneQuality } = tuning.tornado3d;
     const quality = Math.max(0, qualities.indexOf(/** @type {any} */ (matchMedia('(pointer: coarse)').matches ? phoneQuality : desktopQuality)));
     view.setQuality(qualities[quality]);
-    const scenery = buildSetting(fields);
-    view.scenery.add(scenery.group);
     const weather = createWeather(view.scene, view.camera, view.metres);
-    view3d = { view, canvas, quality, scenery, weather };
+    view3d = { view, canvas, quality, scenery: buildSetting(fields), weather, build: buildSetting, sceneryKey: '', groundSeed: fields.groundSeed };
+    view.scenery.add(view3d.scenery.group);
   })
   .catch((error) => console.warn('The filming view is drawn flat: 3D could not start here.', error));
 
@@ -132,14 +139,50 @@ function countFrame(now) {
 }
 
 /**
+ * What the filming view needs of the map: its places, and where freeways
+ * can be got on and off.
+ * @typedef {Pick<import('./map.js').GameMap, 'places' | 'interchanges'>} SceneryMap
+ */
+
+/**
+ * Builds the scenery round the car from the map: the country there and the
+ * places in sight. It is built again only when that changes, such as when
+ * the car has moved on to film somewhere else.
+ * @param {View3d} view
+ * @param {{ x: number, y: number }} car
+ * @param {SceneryMap} map
+ * @returns {boolean} Whether it was built again.
+ */
+function pickScenery(view, car, map) {
+  const { sightMiles, highwayMiles, countrySquareMiles, countryMix } = tuning.scenery;
+  const country = countryAt(car, map.interchanges, { highwayMiles, squareMiles: countrySquareMiles, mix: countryMix });
+  const places = placesInSight(car, map.places, sightMiles);
+  // Moving a few yards changes nothing worth building again for.
+  const key = JSON.stringify([country, places.map((place) => [place.name, place.degrees.toFixed(1), place.miles.toFixed(2)])]);
+  if (key === view.sceneryKey) return false;
+  // The new scenery is built before the old is let go, so a failure leaves
+  // the old one whole.
+  const setting = sceneryFrom(country, places);
+  const built = view.build(setting);
+  view.view.scenery.remove(view.scenery.group);
+  view.scenery.dispose();
+  view.scenery = built;
+  view.view.scenery.add(built.group);
+  view.sceneryKey = key;
+  view.groundSeed = setting.groundSeed;
+  return true;
+}
+
+/**
  * Draws the 3D view, if this browser can.
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./rules.js').GameState} state
  * @param {import('./rules.js').Tuning} day The numbers today plays by.
  * @param {number} seconds The clock.
+ * @param {SceneryMap} [map] Left out, the scenery stays as it is.
  * @returns {boolean} Whether it was drawn.
  */
-function drawView3d(ctx, state, day, seconds) {
+function drawView3d(ctx, state, day, seconds, map) {
   if (!view3d) return false;
   const { width, height } = ctx.canvas;
   const { storm } = state;
@@ -154,6 +197,9 @@ function drawView3d(ctx, state, day, seconds) {
   const mph = storm.tornado > 0 ? windMph(milesToFunnel(state), storm.strength, day) : 0;
   const strike = lightning(seconds, tuning.tornado3d.lightningEverySeconds);
   try {
+    // Building new scenery makes one frame slow. It is not counted against
+    // the frame rate: counting starts again after it, as after a break.
+    if (map && pickScenery(view3d, state.car, map)) frameCount.at = -1;
     view3d.scenery.group.rotation.y = turn;
     view3d.scenery.update({ mph, seconds, tornado: toward(bearing, miles * 1609.344) });
     view3d.weather.update({
@@ -176,7 +222,7 @@ function drawView3d(ctx, state, day, seconds) {
         groundTint: tuning.tornado3d.groundTint,
         lighting: /** @type {'front' | 'back' | 'dim'} */ (tuning.tornado3d.lighting),
         wind: mph,
-        groundSeed: fields.groundSeed,
+        groundSeed: view3d.groundSeed,
         groundTurn: turn,
         skyShade: 1,
         flash: strike?.flash ?? 0,
@@ -619,8 +665,9 @@ function drawFlatView(ctx, state, day, seconds, horizon, direct) {
  * @param {CanvasRenderingContext2D} ctx
  * @param {import('./rules.js').GameState} state
  * @param {import('./rules.js').Tuning} day The numbers today plays by.
+ * @param {SceneryMap} [map] The map, for the scenery round the car.
  */
-export function drawWindshield(ctx, state, day) {
+export function drawWindshield(ctx, state, day, map) {
   const { width, height } = ctx.canvas;
   const horizon = height * horizonDown;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -629,7 +676,7 @@ export function drawWindshield(ctx, state, day) {
   const seconds = performance.now() / 1000;
   windshieldFrames++;
   const direct = insideTornado(state, day);
-  if (!drawView3d(ctx, state, day, seconds)) drawFlatView(ctx, state, day, seconds, horizon, direct);
+  if (!drawView3d(ctx, state, day, seconds, map)) drawFlatView(ctx, state, day, seconds, horizon, direct);
 
   // art/skirts.png: the skirts come down over the bottom of the windows as
   // the vehicle anchors.

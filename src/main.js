@@ -366,7 +366,7 @@ function frame(now) {
   }
   sweepRadar(state, game);
   // The briefing sits over the whole territory, with the storm coming in.
-  if (state.filming) drawWindshield(ctx, state, game);
+  if (state.filming) drawWindshield(ctx, state, game, map);
   else {
     notFilming();
     // The next junction ahead, while there is a chase to drive. A car with

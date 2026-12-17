@@ -307,6 +307,25 @@ function town(random, setting, at) {
 }
 
 /**
+ * A village: a farmstead and a few houses along a paved road, under trees.
+ * @param {() => number} random
+ * @param {Setting} setting
+ * @param {Spot} at
+ */
+function village(random, setting, at) {
+  farmstead(random, setting, { x: at.x - 260, z: at.z - 60 });
+  setting.roads.push({ from: { x: at.x - 700, z: at.z + 40 }, to: { x: at.x + 700, z: at.z + 40 }, wide: 9, colour: colours.asphalt });
+  const houses = 5 + Math.floor(random() * 6);
+  let x = at.x - 80;
+  for (let i = 0; i < houses; i++, x += 30 + random() * 15) {
+    const side = random() < 0.5 ? -1 : 1;
+    const z = at.z + 40 + side * 26;
+    setting.blocks.push({ x, z, wide: 10 + random() * 6, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof) });
+    if (random() < 0.7) setting.trees.push(...grove(random, { x: x + 8, z: z + side * 16 }, 6, 1, 15));
+  }
+}
+
+/**
  * A made-up city skyline: towers rising toward the middle, ringed by lower
  * buildings.
  * @param {() => number} random
@@ -591,6 +610,157 @@ export function allRound(name, seed) {
     round.roads.push(...more.roads.slice(grid).map((road) => ({ ...road, from: turn(road.from), to: turn(road.to) })));
   }
   return round;
+}
+
+// How far out from its middle each kind of place on the map reaches, in
+// metres: the country inside that is cleared for it.
+const placeReach = { city: 3200, town: 950, village: 450 };
+
+/**
+ * The scenery round the car: the country all round, and the map's places
+ * in sight, each on its own bearing and distance from the car and laid out
+ * from its own seed. Straight ahead is north.
+ * @param {{ name: string, seed: number }} country
+ * @param {{ kind: 'city' | 'town' | 'village', degrees: number, miles: number, seed: number }[]} places
+ * @returns {Setting}
+ */
+export function sceneryFrom(country, places) {
+  const scenery = allRound(/** @type {keyof typeof settingNames} */ (country.name), country.seed);
+  // The section roads come first, and the place's own streets join them.
+  // The roads after them are the country's own, such as a highway or a farm
+  // lane.
+  const grid = sectionRoads(sectionMiles).length;
+  for (const place of places) {
+    const at = toward(place.degrees, place.miles * mile);
+    const random = seeded(place.seed * 7919 + Object.keys(placeReach).indexOf(place.kind) * 104729);
+    const own = empty();
+    if (place.kind === 'city') city(random, own, at);
+    else if (place.kind === 'town') town(random, own, at);
+    else village(random, own, at);
+    // The country gives way where the place stands, and the place keeps out
+    // of the camera's lap.
+    // Long things, such as a highway's banks and lanes, are cut where they
+    // run through it, and the rest of them is kept.
+    const reach = placeReach[place.kind];
+    /** @param {Spot} spot */
+    const outside = (spot) => Math.hypot(spot.x - at.x, spot.z - at.z) > reach;
+    /** @param {Spot} spot */
+    const ok = (spot) => clear(spot, Infinity);
+    for (const kind of /** @type {const} */ (['trees', 'drums', 'turbines', 'pumpjacks', 'billboards'])) {
+      /** @type {Spot[]} */ (scenery[kind]) = /** @type {Spot[]} */ (scenery[kind]).filter((spot) => outside(spot)).concat(/** @type {Spot[]} */ (own[kind]).filter(ok));
+    }
+    scenery.blocks = scenery.blocks.flatMap((block) => blockOutside(block, at, reach)).concat(own.blocks.filter(ok));
+    // The place's own streets and railroad end where its land does. They go
+    // after the country's roads, so a later place cuts them as it cuts those.
+    const streets = own.roads.flatMap((road) => {
+      const inside = roadCut(road, at, reach).inside;
+      return inside ? [inside] : [];
+    });
+    scenery.roads = scenery.roads.flatMap((road, i) => (i < grid ? [road] : roadCut(road, at, reach).outside)).concat(streets);
+    // A power line breaks off where it would run through the place.
+    scenery.lines = scenery.lines.flatMap((line) => {
+      /** @type {Spot[][]} */
+      const runs = [[]];
+      for (const pole of line.poles) {
+        if (outside(pole)) runs[runs.length - 1].push(pole);
+        else if (runs[runs.length - 1].length > 0) runs.push([]);
+      }
+      return runs.filter((poles) => poles.length > 1).map((poles) => ({ ...line, poles }));
+    });
+  }
+  return scenery;
+}
+
+// Pieces shorter than this many metres, left over from cutting something
+// long round a place, are dropped.
+const shortest = 1;
+
+/**
+ * Cuts a road where it runs within so many metres of a spot.
+ * @param {Road} road
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {{ inside: Road | null, outside: Road[] }} The piece within
+ *   reach, if any, and the pieces beyond it.
+ */
+function roadCut(road, at, reach) {
+  const span = cutAlong(road.from, road.to, at, reach);
+  if (!span) return { inside: null, outside: [road] };
+  /** @param {number} t */
+  const point = (t) => ({ x: road.from.x + (road.to.x - road.from.x) * t, z: road.from.z + (road.to.z - road.from.z) * t });
+  const long = Math.hypot(road.to.x - road.from.x, road.to.z - road.from.z);
+  /** @type {[number, number][]} */
+  const pieces = [[0, span[0]], [span[1], 1]];
+  return {
+    inside: { ...road, from: point(span[0]), to: point(span[1]) },
+    outside: pieces.filter(([a, b]) => (b - a) * long >= shortest).map(([a, b]) => ({ ...road, from: point(a), to: point(b) })),
+  };
+}
+
+/**
+ * Where a straight line from one spot to another runs within so many
+ * metres of a third, as shares of the way along.
+ * @param {Spot} from
+ * @param {Spot} to
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {[number, number] | null} Null when it never comes that near.
+ */
+function cutAlong(from, to, at, reach) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const fx = from.x - at.x;
+  const fz = from.z - at.z;
+  const a = dx * dx + dz * dz;
+  const b = 2 * (fx * dx + fz * dz);
+  const c = fx * fx + fz * fz - reach * reach;
+  if (a === 0) return c < 0 ? [0, 1] : null;
+  const room = b * b - 4 * a * c;
+  if (room <= 0) return null;
+  const t0 = Math.max(0, (-b - Math.sqrt(room)) / (2 * a));
+  const t1 = Math.min(1, (-b + Math.sqrt(room)) / (2 * a));
+  return t0 < t1 ? [t0, t1] : null;
+}
+
+// Blocks longer than this many metres, such as a highway's bank and
+// guardrails, are cut round a place rather than dropped whole.
+const longBlock = 100;
+
+/**
+ * What is left of a block once a place clears the land within so many metres
+ * of its middle: the whole block if none of it reaches in, nothing if a short
+ * block does, and the pieces either side of the place if a long one does.
+ * @param {Block} block
+ * @param {Spot} at
+ * @param {number} reach
+ * @returns {Block[]}
+ */
+function blockOutside(block, at, reach) {
+  // The place's middle, measured along and across the block as it is turned.
+  const dx = at.x - block.x;
+  const dz = at.z - block.z;
+  const c = Math.cos(block.turn);
+  const s = Math.sin(block.turn);
+  const local = { x: dx * c - dz * s, z: dx * s + dz * c };
+  const beyond = Math.hypot(Math.max(Math.abs(local.x) - block.wide / 2, 0), Math.max(Math.abs(local.z) - block.deep / 2, 0));
+  if (beyond > reach) return [block];
+  const alongX = block.wide >= block.deep;
+  const long = alongX ? block.wide : block.deep;
+  if (long <= longBlock) return [];
+  // Cut along its length, over the stretch that comes within reach.
+  const along = alongX ? local.x : local.z;
+  const across = Math.max(Math.abs(alongX ? local.z : local.x) - (alongX ? block.deep : block.wide) / 2, 0);
+  const half = Math.sqrt(reach * reach - across * across);
+  /** @type {[number, number][]} */
+  const pieces = [[-long / 2, along - half], [along + half, long / 2]];
+  return pieces
+    .filter(([a, b]) => b - a >= shortest)
+    .map(([a, b]) => {
+      const middle = (a + b) / 2;
+      // Back from along the block to the ground's own directions.
+      const offset = alongX ? { x: middle * c, z: -middle * s } : { x: middle * s, z: middle * c };
+      return { ...block, x: block.x + offset.x, z: block.z + offset.z, ...(alongX ? { wide: b - a } : { deep: b - a }) };
+    });
 }
 
 /**
