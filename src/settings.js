@@ -16,12 +16,13 @@
  *
  * A building or anything else box-shaped: how wide (along x before it is
  * turned), deep and tall, which way it is turned, its colour, and its roof:
- * 'flat', 'gable' (a pitched roof this tall) or 'none'.
- * @typedef {Spot & { wide: number, deep: number, tall: number, turn: number, colour: number, roof?: number, roofColour?: number, lift?: number }} Block
+ * 'flat', 'gable' (a pitched roof this tall) or 'none'. A shop knows which
+ * way along z its front faces, toward the street: `front`, 1 or -1.
+ * @typedef {Spot & { wide: number, deep: number, tall: number, turn: number, colour: number, roof?: number, roofColour?: number, lift?: number, kind?: 'car' | 'barn' | 'house' | 'store', drive?: number, front?: number }} Block
  *
  * A round thing standing upright: a silo, a grain bin, a tank or a tower.
  * Its cap is a dome, a cone or flat.
- * @typedef {Spot & { radius: number, tall: number, colour: number, cap: 'dome' | 'cone' | 'flat', lift?: number }} Drum
+ * @typedef {Spot & { radius: number, tall: number, colour: number, cap: 'dome' | 'cone' | 'flat', lift?: number, kind?: 'bin' }} Drum
  *
  * A strip of road from one end to the other.
  * @typedef {{ from: Spot, to: Spot, wide: number, colour: number, lift?: number }} Road
@@ -230,12 +231,12 @@ function farmstead(random, setting, at) {
   /** @param {number} x @param {number} z */
   const spot = (x, z) => turned(at, x, z, turn);
   setting.blocks.push(
-    { ...spot(-30, 0), wide: 22, deep: 30, tall: 7, roof: 7, turn, colour: colours.barnRed, roofColour: 0x55595c },
+    { ...spot(-30, 0), wide: 22, deep: 30, tall: 7, roof: 7, turn, colour: colours.barnRed, roofColour: 0x55595c, kind: 'barn' },
     { ...spot(40, 25), wide: 14, deep: 10, tall: 5.5, roof: 3, turn, colour: colours.white, roofColour: pick(random, colours.roof) },
     { ...spot(5, -40), wide: 36, deep: 18, tall: 6, roof: 2.5, turn, colour: colours.tin, roofColour: colours.galvanised },
   );
   const bins = 2 + Math.floor(random() * 3);
-  for (let i = 0; i < bins; i++) setting.drums.push({ ...spot(-75 - i * 13, -20), radius: 5.5, tall: 8, colour: colours.galvanised, cap: 'cone' });
+  for (let i = 0; i < bins; i++) setting.drums.push({ ...spot(-75 - i * 13, -20), radius: 5.5, tall: 8, colour: colours.galvanised, cap: 'cone', kind: 'bin' });
   setting.drums.push({ ...spot(-8, 14), radius: 3.6, tall: 22, colour: colours.concrete, cap: 'dome' });
   setting.trees.push(
     ...treeRow(random, spot(-130, -90), spot(120, -90), { apart: 7, cedar: 0.8, tall: 10, jitter: 3 }),
@@ -282,7 +283,7 @@ function town(random, setting, at) {
   for (let side = -1; side <= 1; side += 2) {
     for (let x = -160; x < 160; x += 12 + random() * 6) {
       const tall = 6 + Math.floor(random() * 3) * 3.5;
-      setting.blocks.push({ x: at.x + x, z: at.z + side * 20, wide: 11, deep: 20, tall, turn: 0, colour: pick(random, colours.brick), roof: 0 });
+      setting.blocks.push({ x: at.x + x, z: at.z + side * 20, wide: 11, deep: 20, tall, turn: 0, colour: pick(random, colours.brick), roof: 0, kind: 'store', front: -side });
     }
   }
   // Streets of houses north and south of it.
@@ -294,7 +295,7 @@ function town(random, setting, at) {
       if (random() < 0.15) continue;
       for (const side of [-1, 1]) {
         const wide = 10 + random() * 6;
-        setting.blocks.push({ x: at.x + x, z: z + side * 26, wide, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: random() < 0.25 ? Math.PI / 2 : 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof) });
+        setting.blocks.push({ x: at.x + x, z: z + side * 26, wide, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: random() < 0.25 ? Math.PI / 2 : 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof), kind: 'house' });
         if (random() < 0.6) setting.trees.push(...grove(random, { x: at.x + x + 8, z: z + side * 42 }, 6, 1, 15));
       }
     }
@@ -320,7 +321,7 @@ function village(random, setting, at) {
   for (let i = 0; i < houses; i++, x += 30 + random() * 15) {
     const side = random() < 0.5 ? -1 : 1;
     const z = at.z + 40 + side * 26;
-    setting.blocks.push({ x, z, wide: 10 + random() * 6, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof) });
+    setting.blocks.push({ x, z, wide: 10 + random() * 6, deep: 9 + random() * 4, tall: 3 + random() * 2.5, roof: 2 + random() * 1.5, turn: 0, colour: pick(random, colours.house), roofColour: pick(random, colours.roof), kind: 'house' });
     if (random() < 0.7) setting.trees.push(...grove(random, { x: x + 8, z: z + side * 16 }, 6, 1, 15));
   }
 }
@@ -388,7 +389,8 @@ function highway(random, setting, ahead) {
     }
   }
   // Traffic: cars and trucks in both directions, most of them in view. They
-  // stand still for now.
+  // stand still in the game; `drive` says which way along x each lane goes,
+  // for the tornado test page, where they drive.
   for (let i = 0; i < 30; i++) {
     const truck = random() < 0.3;
     const lane = (random() < 0.5 ? -1 : 1) * (11 + (random() < 0.5 ? 0 : 6));
@@ -402,6 +404,8 @@ function highway(random, setting, ahead) {
       colour: truck ? 0xe8e8e4 : pick(random, [0xb8bcc0, 0x2b2d30, 0x7a1f1f, 0x1f3f6a, 0xe6e6e2, 0x5d6b5a]),
       roof: 0,
       lift: fill,
+      kind: 'car',
+      drive: lane < 0 ? -1 : 1,
     });
   }
   for (let i = 0; i < 9; i++) {

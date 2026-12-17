@@ -164,6 +164,35 @@ export const tuning = {
     countryMix: { fields: 4, trees: 2, farmstead: 3, pumpjacks: 1.5, windfarm: 1, powerlines: 1.5 },
   },
 
+  // What a tornado picks up and throws, for now on the tornado test page.
+  throwing: {
+    // The weakest tornado that lifts each thing, from 0 for EF0 to 5 for
+    // EF5. A rope is EF0 and EF1, a cone EF2 and EF3, a wedge EF4 and EF5.
+    // `snap` is a tree snapping and its top being thrown; `tree` is a whole
+    // tree pulled out by the roots. Any tornado strips a tree's branches.
+    liftsFrom: {
+      hay: 0, branch: 0, shingle: 0, sign: 0, post: 0, trampoline: 0,
+      cow: 2, sheet: 2, bin: 2, panel: 2, pole: 2, snap: 2,
+      car: 4, tree: 4,
+    },
+    // How far from the middle of the tornado's foot things are hit, as
+    // times how wide the foot is from its middle to its edge.
+    reach: 1.5,
+    // Cows turn and walk away, and cars stop, when what the tornado hits
+    // comes within this many metres of them.
+    warnMetres: 350,
+    // The most things in the air at once, at each quality. Past that, small
+    // things vanish into the debris cloud and big ones stay where they are.
+    mostInAir: { high: 160, medium: 100, phone: 50 },
+    // Small things in the air far off (cows, bales, branches, tin,
+    // shingles, signs, fence posts and trampolines) are drawn bigger, so
+    // they still read against the funnel: none smaller than a metre across
+    // for every this many metres from the camera. Big things such as cars
+    // and trees, things near the camera and things on the ground are their
+    // real size.
+    readFrom: 60,
+  },
+
   danger: {
     // How many miles out from the tornado the danger ring reaches. Inside it
     // the wind damages the car. Armour will shrink this later.
